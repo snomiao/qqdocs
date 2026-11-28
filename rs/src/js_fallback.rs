@@ -1,10 +1,18 @@
-//! rustify JS fallback v5 — copy into the crate as `src/js_fallback.rs`.
+//! rustify JS fallback v6 — copy into the crate as `src/js_fallback.rs`.
 //! (v2: waits for the JavaScript on Ctrl+C on Windows. v3: starts the
 //! JavaScript with the runtime its own `#!` line names, and offers a
 //! TypeScript entry to bun only. v4: says so when bun is what is missing.
 //! v5: says on stderr that it handed back when `RUSTIFY_HANDBACK_TRACE` is
 //! set; `attempt` runs a ported command so that it can decline, and so that a
-//! bug in it costs the user nothing.)
+//! bug in it costs the user nothing. v6: on Linux and macOS an entry with a
+//! `#!` line is started as the system starts it, and only so; on Windows the
+//! runtimes are looked up on PATH with PATHEXT, `bun.cmd` included, and
+//! arguments a batch file cannot take are said to be so; `ROOT_ENV` is taken
+//! out of the JavaScript's environment when it names this package. Also v6:
+//! on Windows the runtimes are those the package managers' shims start: the
+//! one the `#!` line names and no other, but bun after node, so an entry
+//! whose line names bun never goes to node; a missing runtime is named, with
+//! exit code 1.)
 //!
 //! For the time when the Rust binary is already the command users run but some
 //! commands still exist only in the package's JavaScript. The binary handles
@@ -27,13 +35,25 @@
 //! ```ignore
 //! "status" => {
 //!     if let Some(text) = js_fallback::attempt(|| status::answer(&args[1..])) {
-//!         // A reader that has gone away (`| head`) is not an error.
+//!         // As console.log under bun: a reader that has gone away (`| head`)
+//!         // is not an error. See "Printing" below for process.stdout.write.
 //!         let _ = std::io::Write::write_all(&mut std::io::stdout(), text.as_bytes());
 //!         return;
 //!     }
 //!     js_fallback::run("dist/cli.js")
 //! }
 //! ```
+//!
+//! Printing. bun treats a reader that has gone away (`| head`) in two ways
+//! (measured with bun 1.4.0). `console.log` and `console.error` drop what they
+//! cannot write and the program goes on, to exit 0 as usual: write with
+//! `write_all` and ignore its error. `process.stdout.write` goes on too, to
+//! the end of the code that runs at once, and then bun reports an uncaught
+//! `EPIPE: broken pipe, write` with a stack trace on stderr and exits 1: for
+//! such output, exit 1 when the write fails with `ErrorKind::BrokenPipe`. The
+//! report itself names bun's internals and the installed file, so a port does
+//! not copy it; that difference is for the owner to accept. Never `print!`,
+//! which panics there.
 //!
 //! Who answered can be seen from outside: with `RUSTIFY_HANDBACK_TRACE=1` in
 //! the environment, `run` first writes `rustify: handed back to the
@@ -44,9 +64,11 @@
 //! and `[handback]` markers off the project's smoke lines with it: the install
 //! smoke test finds out whether a binary can say who answered by looking for
 //! that line's text in it, and fails a marked line when the text is missing.
-
 use std::cell::Cell;
+use std::ffi::OsString;
 use std::io::Write;
+#[cfg(unix)]
+use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -54,6 +76,10 @@ use std::process::Command;
 /// the binary runs from the platform package. Use the same name as
 /// `rustify.rootEnv` in package.json, and make it specific to the project
 /// (`MYCLI_PACKAGE_ROOT`) so one tool starting another does not inherit it.
+/// The JavaScript is started without it when it names this package, which is
+/// what the launcher sets it to: the JavaScript then sees the environment it
+/// had before this binary existed. A value of the user's own that names
+/// another directory stays.
 pub const ROOT_ENV: &str = "QQDOCS_PACKAGE_ROOT";
 
 /// Set this variable to any value that is not empty and `run` writes
@@ -97,6 +123,24 @@ pub fn package_root() -> Option<PathBuf> {
 
 /// Runs the package's JavaScript entry with this process's arguments and ends
 /// the process with its exit code. `entry` is relative to the package root.
+///
+/// The entry is started as it was before this binary existed. On Linux and
+/// macOS, an entry with a `#!` line is started as the system starts it: with
+/// the interpreter that line names and its argument, read as that system
+/// reads them (see `shebang`), and with nothing else. `#!/usr/bin/env bun`
+/// with no bun on PATH is then reported by env, in its words and with its
+/// exit code (127), as when the command was the script itself. An entry
+/// without such a line goes to bun, and to node when bun cannot be started
+/// and the entry is not TypeScript. On Windows, where nothing but the package
+/// managers' command shims reads the `#!` line, the entry is started as they
+/// start it (see `runtimes`): with the runtime that line names, and with bun
+/// where that is node and node is missing. Each is looked up in the
+/// directories of PATH with the extensions of PATHEXT that a program can be
+/// started from (see `find_program`; unlike a command prompt, not in the
+/// working directory first): that finds `bun.exe`, and the `bun.cmd` that
+/// `npm i -g bun` writes. When none can be started, the binary says which
+/// and exits 1, as npm's shim does from a command prompt (see
+/// `missing_runtime`).
 pub fn run(entry: &str) -> ! {
     if tracing() {
         // A closed stderr must not stop the hand-back.
@@ -109,31 +153,98 @@ pub fn run(entry: &str) -> ! {
         );
         std::process::exit(1);
     };
-    let script = root.join(entry);
-    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
-    let candidates = runtimes(&script);
-    let mut last_error = None;
-    for runtime in &candidates {
-        let mut command = program(&runtime[0]);
-        command.args(&runtime[1..]).arg(&script).args(&args).env_remove(TRACE_ENV);
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            // Replaces this process, so signals and the exit code need no relaying.
-            last_error = Some(command.exec());
+    // In the separators of the system, as the package managers' shims name it.
+    let script = root.join(if cfg!(windows) { entry.replace('/', "\\") } else { entry.to_string() });
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    // The launcher's, not the user's: see ROOT_ENV.
+    let hide_root = names_root(&root);
+    let command = |program: &std::ffi::OsStr, words: &[OsString]| {
+        let mut command = Command::new(program);
+        command.args(words).arg(&script).args(&args).env_remove(TRACE_ENV);
+        if hide_root {
+            command.env_remove(ROOT_ENV);
         }
-        #[cfg(not(unix))]
-        {
-            #[cfg(windows)]
-            stay_alive_on_ctrl_c();
-            match command.status() {
+        command
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let line = shebang(&read_head(&script), cfg!(target_os = "macos"));
+        // Never empty (see Shebang::Command); an empty one would go to bun below.
+        if let Some((name, words)) = match &line { Shebang::Command(words) => words.split_first(), _ => None } {
+            // As the system does it: argv[0] is the interpreter as the line
+            // writes it, and one without a slash is found in the working
+            // directory, not on PATH.
+            let written = OsString::from_vec(name.clone());
+            let program = if name.contains(&b'/') { written.clone() } else { OsString::from_vec([b"./".as_slice(), name].concat()) };
+            let rest: Vec<OsString> = words.iter().cloned().map(OsString::from_vec).collect();
+            // Replaces this process, so signals and the exit code need no relaying.
+            let error = command(&program, &rest).arg0(&written).exec();
+            let code = if error.kind() == std::io::ErrorKind::NotFound { 127 } else { 126 };
+            eprintln!("cannot run {}: its #! line names {}, which could not be started ({error})", script.display(), written.to_string_lossy());
+            std::process::exit(code);
+        }
+        let candidates = fallbacks(&script);
+        let mut last_error = None;
+        for name in candidates {
+            last_error = Some(command(name.as_ref(), &[]).exec());
+        }
+        not_started(&script, candidates, last_error);
+    }
+    #[cfg(windows)]
+    {
+        stay_alive_on_ctrl_c();
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let pathext = std::env::var("PATHEXT").unwrap_or_else(|_| DEFAULT_PATHEXT.to_string());
+        let line = interpreter(&first_line(&read_head(&script)));
+        let named = line.is_some();
+        let candidates = runtimes(&script, line);
+        // For each runtime tried: None when it is not on PATH.
+        let mut outcomes: Vec<(&str, Option<std::io::Error>)> = Vec::new();
+        for runtime in &candidates {
+            let Some(program) = find_program(&runtime[0], std::env::split_paths(&path), &pathext, |file| file.is_file()) else {
+                outcomes.push((&runtime[0], None));
+                continue;
+            };
+            let words: Vec<OsString> = runtime[1..].iter().map(OsString::from).collect();
+            match command(program.as_os_str(), &words).status() {
                 Ok(status) => std::process::exit(status.code().unwrap_or(1)),
-                Err(err) => last_error = Some(err),
+                // Rust refuses to start a batch file (bun.cmd) with an
+                // argument that cmd.exe would not hand over unchanged.
+                Err(error) if error.kind() == std::io::ErrorKind::InvalidInput && is_batch_file(&program) => {
+                    eprintln!(
+                        "cannot run {}: {} is a batch file, and Windows cannot hand it an argument with a line break \
+                         unchanged ({error}); a runtime installed as an .exe, ahead of it on PATH, takes such arguments",
+                        script.display(),
+                        program.display()
+                    );
+                    std::process::exit(127);
+                }
+                Err(error) => outcomes.push((&runtime[0], Some(error))),
             }
         }
+        eprintln!("{}", missing_runtime(&script, named, &outcomes));
+        std::process::exit(1);
     }
-    let tried: Vec<&str> = candidates.iter().map(|c| c[0].as_str()).collect();
-    let reason = last_error.map(|e| e.to_string()).unwrap_or_default();
+    #[cfg(not(any(unix, windows)))]
+    {
+        let candidates = fallbacks(&script);
+        let mut last_error = None;
+        for name in candidates {
+            match command(name.as_ref(), &[]).status() {
+                Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+                Err(error) => last_error = Some(error),
+            }
+        }
+        not_started(&script, candidates, last_error);
+    }
+}
+
+/// Says that none of `tried` could be started, and ends the process (see
+/// `missing_runtime` for Windows).
+#[cfg_attr(windows, allow(dead_code))]
+fn not_started(script: &std::path::Path, tried: &[&str], error: Option<std::io::Error>) -> ! {
+    let reason = error.map(|e| e.to_string()).unwrap_or_default();
     if tried == ["bun"] {
         // A TypeScript entry: node is not offered, it cannot be relied on to run it.
         eprintln!("cannot run {}: it needs bun, which could not be started ({reason}). See https://bun.sh", script.display());
@@ -143,6 +254,22 @@ pub fn run(entry: &str) -> ! {
     std::process::exit(127);
 }
 
+/// Whether `ROOT_ENV` holds the directory `root`, as the npm launcher sets it
+/// (and as a test that points the binary at a package does). Only then is it
+/// the launcher's, to be taken out of the JavaScript's environment.
+pub fn names_root(root: &std::path::Path) -> bool {
+    let Some(value) = std::env::var_os(ROOT_ENV) else {
+        return false;
+    };
+    let named = PathBuf::from(value);
+    if named.as_os_str().is_empty() {
+        return false;
+    }
+    match (std::fs::canonicalize(&named), std::fs::canonicalize(root)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => named == root,
+    }
+}
 /// What a ported command returns for an invocation, or a state of the
 /// machine, that it does not implement exactly: the JavaScript has to answer.
 #[allow(dead_code)] // unused until the first command is ported
@@ -277,31 +404,220 @@ fn quiet_panics(on: bool) {
     }
 }
 
-/// The commands to try for running `script`, in order. First what the
-/// script's own `#!` line names, because that is what ran it before this
-/// binary existed; then bun and node, whichever is installed.
-fn runtimes(script: &std::path::Path) -> Vec<Vec<String>> {
-    let head = std::fs::read(script).unwrap_or_default();
-    let first_line = String::from_utf8_lossy(&head[..head.len().min(512)]).lines().next().unwrap_or("").to_string();
-    let is_typescript = matches!(
-        script.extension().and_then(|e| e.to_str()),
-        Some("ts" | "mts" | "cts" | "tsx")
-    );
-    let mut list: Vec<Vec<String>> = interpreter(&first_line).into_iter().collect();
-    // node cannot be relied on to run TypeScript, so it is only tried for a
-    // TypeScript entry when the entry asks for it.
-    let fallbacks: &[&str] = if is_typescript { &["bun"] } else { &["bun", "node"] };
-    for name in fallbacks {
-        if !list.iter().any(|c| c[0] == *name) {
-            list.push(vec![name.to_string()]);
-        }
+/// The runtimes for an entry without a `#!` line: bun, and node too unless
+/// the entry is TypeScript, which node cannot be relied on to run.
+fn fallbacks(script: &std::path::Path) -> &'static [&'static str] {
+    let is_typescript = matches!(script.extension().and_then(|e| e.to_str()), Some("ts" | "mts" | "cts" | "tsx"));
+    if is_typescript {
+        &["bun"]
+    } else {
+        &["bun", "node"]
     }
-    list
 }
 
-/// The command a `#!` line asks for, without its directory:
-/// `#!/usr/bin/env node` is `["node"]`, `#!/usr/bin/env -S npx tsx` is
-/// `["npx", "tsx"]`, and a line that is not a `#!` line is `None`.
+/// The most of a file that Linux (256 bytes, since Linux 5.1) or macOS (512)
+/// reads for its `#!` line, and that the Windows shims are read for here.
+const SHEBANG_MAX: usize = 512;
+
+/// The first bytes of `script`: as many as a system reads for a `#!` line.
+#[allow(dead_code)] // unused where neither Unix nor Windows
+fn read_head(script: &std::path::Path) -> Vec<u8> {
+    use std::io::Read;
+    let mut head = Vec::new();
+    if let Ok(file) = std::fs::File::open(script) {
+        let _ = file.take(SHEBANG_MAX as u64).read_to_end(&mut head);
+    }
+    head
+}
+
+/// What a system makes of the first bytes of a script.
+#[derive(Debug, PartialEq, Eq)]
+#[allow(dead_code)] // unused on Windows, tested everywhere
+enum Shebang {
+    /// No `#!` at the very start of the file (behind a byte-order mark it is
+    /// not one either).
+    None,
+    /// A `#!` line the system refuses to start the script with (ENOEXEC): one
+    /// without an interpreter, on macOS one that does not end within 512
+    /// bytes, on Linux one whose interpreter's name goes past 256. Taken as
+    /// no `#!` line. So is one whose interpreter's name is empty because a
+    /// NUL comes first (`#!\0…`, `#! \0…`), which the kernels try to start
+    /// and cannot (EACCES on Linux, ENOENT on macOS).
+    Refused,
+    /// The interpreter, as the line writes it, and its arguments, which may
+    /// be empty. Never empty itself: the interpreter's name is there.
+    Command(Vec<Vec<u8>>),
+}
+
+/// The interpreter and its arguments that the system takes from a script's
+/// first bytes, read as the kernel reads them: Linux (fs/binfmt_script.c)
+/// passes everything after the interpreter as one argument, macOS (`split`;
+/// XNU's exec_shell_imgact) splits it at blanks and also ends the line at a
+/// `#`. Blanks are spaces and tabs only, so a carriage return stays part of
+/// the line (`bun\r`), and a NUL ends what is read; a NUL right after a blank
+/// leaves an empty argument, which both kernels pass on.
+#[allow(dead_code)] // unused on Windows, tested everywhere
+fn shebang(head: &[u8], split: bool) -> Shebang {
+    let blank = |c: u8| c == b' ' || c == b'\t';
+    if !head.starts_with(b"#!") {
+        return Shebang::None;
+    }
+    if split {
+        // XNU: the line ends at '\n' or '#', within the first 512 bytes.
+        let mut vdata = [0u8; 512];
+        let n = head.len().min(512);
+        vdata[..n].copy_from_slice(&head[..n]);
+        let eol = |c: u8| c == b'\n' || c == b'#';
+        let Some(start) = (2..512).find(|&i| !blank(vdata[i])) else {
+            return Shebang::Refused;
+        };
+        if eol(vdata[start]) {
+            return Shebang::Refused;
+        }
+        let Some(mut end) = (start..512).find(|&i| eol(vdata[i])) else {
+            return Shebang::Refused;
+        };
+        while eol(vdata[end]) || blank(vdata[end]) {
+            end -= 1;
+        }
+        let line = &vdata[start..=end];
+        // Read as a C string, and split as exec_extract_strings splits it: a
+        // word ends at a blank, and the blanks after it are skipped, so a NUL
+        // right after a blank leaves one empty word at the end.
+        let mut rest = &line[..line.iter().position(|&c| c == 0).unwrap_or(line.len())];
+        let mut words = Vec::new();
+        loop {
+            let at = rest.iter().position(|&c| blank(c)).unwrap_or(rest.len());
+            words.push(rest[..at].to_vec());
+            if at == rest.len() {
+                break;
+            }
+            rest = &rest[at + 1..];
+            rest = &rest[rest.iter().position(|&c| !blank(c)).unwrap_or(rest.len())..];
+        }
+        // A NUL first: the interpreter's name is empty (the kernel cannot
+        // start that, ENOENT).
+        if words[0].is_empty() {
+            return Shebang::Refused;
+        }
+        return Shebang::Command(words);
+    }
+    // Linux: a buffer of 256 bytes, padded with NULs.
+    let mut buf = [0u8; 256];
+    let n = head.len().min(256);
+    buf[..n].copy_from_slice(&head[..n]);
+    let end = match buf.iter().position(|&c| c == b'\n') {
+        Some(at) => at,
+        None => {
+            // No line end: the interpreter's name has to end within the
+            // buffer (its last byte included), and the line is cut off
+            // before that last byte.
+            let Some(start) = (2..=255).find(|&i| !blank(buf[i])) else {
+                return Shebang::Refused;
+            };
+            if !(start..=255).any(|i| blank(buf[i]) || buf[i] == 0) {
+                return Shebang::Refused;
+            }
+            255
+        }
+    };
+    let mut line = &buf[2..end];
+    while let [rest @ .., last] = line {
+        if !blank(*last) {
+            break;
+        }
+        line = rest;
+    }
+    let line = &line[line.iter().position(|&c| !blank(c)).unwrap_or(line.len())..];
+    let name_end = line.iter().position(|&c| blank(c) || c == 0).unwrap_or(line.len());
+    // No name, or a NUL first (the kernel cannot start an empty name, EACCES).
+    if name_end == 0 {
+        return Shebang::Refused;
+    }
+    let mut words = vec![line[..name_end].to_vec()];
+    if line.get(name_end).is_some_and(|&c| c != 0) {
+        // The trailing blanks are gone, so something follows the blanks
+        // here; up to a NUL, which can leave it empty, and the kernel passes
+        // that empty argument too.
+        let rest = &line[name_end..];
+        let rest = &rest[rest.iter().position(|&c| !blank(c)).unwrap_or(rest.len())..];
+        words.push(rest[..rest.iter().position(|&c| c == 0).unwrap_or(rest.len())].to_vec());
+    }
+    Shebang::Command(words)
+}
+
+/// The commands to try for running `script` on Windows, in order, as the
+/// package managers' shims run it (one of them started the script before
+/// this binary existed). `line` is what its `#!` line names (see
+/// `interpreter`). Measured on Windows 11 with npm 11 and bun 1.4.2: both
+/// start what the line names and nothing else, except that bun's shim starts
+/// bun when the line names node and node is not on PATH. So a line naming
+/// bun gets bun only, never node; one naming node gets node, then bun; any
+/// other gets what it names. Without a `#!` line: bun, then node unless the
+/// entry is TypeScript (see `fallbacks`).
+#[allow(dead_code)] // used on Windows, tested everywhere
+fn runtimes(script: &std::path::Path, line: Option<Vec<String>>) -> Vec<Vec<String>> {
+    match line {
+        Some(command) => {
+            let node = command[0] == "node";
+            let mut list = vec![command];
+            if node {
+                list.push(vec!["bun".to_string()]);
+            }
+            list
+        }
+        None => fallbacks(script).iter().map(|name| vec![name.to_string()]).collect(),
+    }
+}
+
+/// The first line of a file's first bytes, as text.
+#[allow(dead_code)] // used on Windows, tested everywhere
+fn first_line(head: &[u8]) -> String {
+    String::from_utf8_lossy(&head[..head.len().min(SHEBANG_MAX)]).lines().next().unwrap_or("").to_string()
+}
+
+/// What the binary says on Windows when no runtime for `script` could be
+/// started: `named` when its `#!` line names the first of them, and for each
+/// one tried, the error that kept it from starting, or None where it was not
+/// on PATH. The shims say it in their own words: npm's `.cmd` lets cmd.exe
+/// say `'"bun"' is not recognized as an internal or external command,` and
+/// exits 1; bun's says `error: bun is not installed in %PATH%` and exits 255;
+/// npm's `.ps1` reports a CommandNotFoundException and exits 0, its sh script
+/// (Git Bash) says `exec: bun: not found` and exits 127. The binary names the
+/// runtime and the entry, and exits 1, as the command prompt's shim does.
+#[allow(dead_code)] // used on Windows, tested everywhere
+fn missing_runtime(script: &std::path::Path, named: bool, outcomes: &[(&str, Option<std::io::Error>)]) -> String {
+    let names: Vec<&str> = outcomes.iter().map(|(name, _)| *name).collect();
+    let what = match (named, names.as_slice()) {
+        (true, [first, ..]) => format!("its #! line names {first}; "),
+        (false, ["bun"]) => "it needs bun; ".to_string(),
+        _ => String::new(),
+    };
+    let reasons = if outcomes.iter().all(|(_, error)| error.is_none()) {
+        match names.as_slice() {
+            [one] => format!("{one} was not found in PATH"),
+            [a, b] => format!("neither {a} nor {b} was found in PATH"),
+            all => format!("none of {} was found in PATH", all.join(", ")),
+        }
+    } else {
+        let each: Vec<String> = outcomes
+            .iter()
+            .map(|(name, error)| match error {
+                None => format!("{name} was not found in PATH"),
+                Some(error) => format!("{name} could not be started ({error})"),
+            })
+            .collect();
+        each.join(", and ")
+    };
+    let hint = if names == ["bun"] { ". See https://bun.sh" } else { "" };
+    format!("cannot run {}: {what}{reasons}{hint}", script.display())
+}
+
+/// The command a `#!` line asks for, without its directory, as the package
+/// managers' shims read it: `#!/usr/bin/env node` is `["node"]`,
+/// `#!/usr/bin/env -S npx tsx` is `["npx", "tsx"]`, and a line that is not a
+/// `#!` line is `None`.
+#[allow(dead_code)] // used on Windows, tested everywhere
 fn interpreter(first_line: &str) -> Option<Vec<String>> {
     let mut words = first_line.strip_prefix("#!")?.split_whitespace();
     let name = |path: &str| path.rsplit(['/', '\\']).next().unwrap_or(path).to_string();
@@ -315,18 +631,48 @@ fn interpreter(first_line: &str) -> Option<Vec<String>> {
     (!command.is_empty()).then_some(command)
 }
 
-/// A command for `name`. On Windows, tools installed by a package manager
-/// (npx, tsx, …) are `.cmd` files, which have to be started through cmd.
-fn program(name: &str) -> Command {
-    #[cfg(windows)]
-    if !matches!(name, "bun" | "node" | "deno") {
-        let mut command = Command::new("cmd");
-        command.args(["/C", name]);
-        return command;
+/// What Windows takes for PATHEXT when it is not set.
+#[allow(dead_code)] // used on Windows, tested everywhere
+const DEFAULT_PATHEXT: &str = ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC";
+
+/// The first `<dir>\<name><ext>` that is a file, for the directories of PATH
+/// in order and, in each, the extensions of PATHEXT in order, as a command
+/// prompt looks for a command, except that a command prompt looks in the
+/// working directory first and this does not. Only the extensions a program
+/// can be started from count: `.com`, `.exe`, and the `.bat` and `.cmd` files
+/// that Rust starts through cmd.exe, with their arguments quoted for it.
+/// They are tried in small letters, as the files are named (`bun.cmd`, not
+/// PATHEXT's `bun.CMD`; Windows finds them either way). A name that already
+/// ends in one of those is looked for as it is.
+#[allow(dead_code)] // used on Windows, tested everywhere
+fn find_program(name: &str, dirs: impl IntoIterator<Item = PathBuf>, pathext: &str, is_file: impl Fn(&std::path::Path) -> bool) -> Option<PathBuf> {
+    const STARTABLE: [&str; 4] = [".com", ".exe", ".bat", ".cmd"];
+    let ends_in = |ext: &str| name.len() > ext.len() && name.is_char_boundary(name.len() - ext.len()) && name[name.len() - ext.len()..].eq_ignore_ascii_case(ext);
+    let extensions: Vec<String> = if STARTABLE.iter().any(|ext| ends_in(ext)) {
+        vec![String::new()]
+    } else {
+        pathext.split(';').filter(|ext| STARTABLE.iter().any(|known| ext.eq_ignore_ascii_case(known))).map(str::to_ascii_lowercase).collect()
+    };
+    for dir in dirs {
+        if dir.as_os_str().is_empty() {
+            continue;
+        }
+        for ext in &extensions {
+            let file = dir.join(format!("{name}{ext}"));
+            if is_file(&file) {
+                return Some(file);
+            }
+        }
     }
-    Command::new(name)
+    None
 }
 
+/// Whether Rust starts `program` through cmd.exe, as it does a `.bat` or a
+/// `.cmd` file.
+#[allow(dead_code)] // used on Windows, tested everywhere
+fn is_batch_file(program: &std::path::Path) -> bool {
+    program.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("bat") || e.eq_ignore_ascii_case("cmd"))
+}
 /// Ctrl+C reaches every process attached to the console. Without a handler
 /// this process would end at once and hand the prompt back while the
 /// JavaScript is still shutting down. With one it waits, and exits with the
@@ -353,9 +699,95 @@ mod tests {
     use super::*;
 
     fn names(script: &std::path::Path) -> Vec<String> {
-        runtimes(script).into_iter().map(|c| c.join(" ")).collect()
+        runtimes(script, interpreter(&first_line(&read_head(script)))).into_iter().map(|c| c.join(" ")).collect()
     }
 
+    /// The `#!` line as Linux (one argument) and macOS (split at blanks, `#`
+    /// ends the line) read it; tests/e2e/toy/tests/handback.rs checks the
+    /// same against the kernel of the system it runs on.
+    #[test]
+    fn the_shebang_is_read_as_each_kernel_reads_it() {
+        let words = |head: &[u8], split: bool| match shebang(head, split) {
+            Shebang::Command(words) => Some(words.into_iter().map(|w| String::from_utf8(w).unwrap()).collect::<Vec<_>>()),
+            other => {
+                assert_eq!(other, Shebang::Refused, "{head:?}");
+                None
+            }
+        };
+        let both = |head: &str, linux: Option<&[&str]>, macos: Option<&[&str]>| {
+            assert_eq!(words(head.as_bytes(), false).as_deref(), linux.map(|w| w.iter().map(|s| s.to_string()).collect::<Vec<_>>()).as_deref(), "Linux, {head:?}");
+            assert_eq!(words(head.as_bytes(), true).as_deref(), macos.map(|w| w.iter().map(|s| s.to_string()).collect::<Vec<_>>()).as_deref(), "macOS, {head:?}");
+        };
+        both("#!/usr/bin/env bun\nimport x", Some(&["/usr/bin/env", "bun"]), Some(&["/usr/bin/env", "bun"]));
+        both("#! \t/usr/bin/env  bun \t\n", Some(&["/usr/bin/env", "bun"]), Some(&["/usr/bin/env", "bun"]));
+        both("#!/usr/bin/env -S bun --flag\n", Some(&["/usr/bin/env", "-S bun --flag"]), Some(&["/usr/bin/env", "-S", "bun", "--flag"]));
+        // A carriage return is part of the line for both.
+        both("#!/usr/bin/env bun\r\n", Some(&["/usr/bin/env", "bun\r"]), Some(&["/usr/bin/env", "bun\r"]));
+        // macOS ends the line at a `#` as well.
+        both("#!/bin/sh one # two\n", Some(&["/bin/sh", "one # two"]), Some(&["/bin/sh", "one"]));
+        // A relative interpreter is as written; the system finds it from the working directory.
+        both("#!node --flag\n", Some(&["node", "--flag"]), Some(&["node", "--flag"]));
+        // A NUL ends what is read.
+        both("#!/bin/sh one\0two\n", Some(&["/bin/sh", "one"]), Some(&["/bin/sh", "one"]));
+        both("#!/bin/sh\0 one\n", Some(&["/bin/sh"]), Some(&["/bin/sh"]));
+        // Right after a blank, it leaves an empty argument, which both kernels pass.
+        both("#!/bin/sh \0two\n", Some(&["/bin/sh", ""]), Some(&["/bin/sh", ""]));
+        both("#!/bin/sh\t\0two\n", Some(&["/bin/sh", ""]), Some(&["/bin/sh", ""]));
+        both("#!/bin/sh one \0two\n", Some(&["/bin/sh", "one "]), Some(&["/bin/sh", "one", ""]));
+        // First, it leaves no interpreter: refused, as the kernels cannot start one.
+        both("#!\0/usr/bin/env node\n", None, None);
+        both("#!  \0/usr/bin/env node\n", None, None);
+        both("#!\t\0", None, None);
+        // Linux reads 256 bytes and cuts a longer line off; macOS reads 512 and refuses a longer one.
+        let long = format!("#!/usr/bin/env {}\n", "a".repeat(300));
+        both(&long, Some(&["/usr/bin/env", &"a".repeat(240)]), Some(&["/usr/bin/env", &"a".repeat(300)]));
+        let longer = format!("#!/usr/bin/env {}\n", "a".repeat(600));
+        both(&longer, Some(&["/usr/bin/env", &"a".repeat(240)]), None);
+        both(&format!("#!/{}\n", "x".repeat(300)), None, Some(&[&format!("/{}", "x".repeat(300))]));
+        // Linux: a name that a blank at the buffer's last byte ends is taken, and cut off before that byte.
+        let edge = format!("#!/{} y{}\n", "x".repeat(252), "z".repeat(50));
+        both(&edge, Some(&[&format!("/{}", "x".repeat(252))]), Some(&[&format!("/{}", "x".repeat(252)), &format!("y{}", "z".repeat(50))]));
+        // No line end at all: Linux takes the file as the line; macOS finds no end.
+        both("#!/bin/sh one", Some(&["/bin/sh", "one"]), None);
+        both("#!\n", None, None);
+        both("#!  \t\n", None, None);
+        both("#!", None, None);
+        assert_eq!(shebang(b"\xef\xbb\xbf#!/bin/sh\n", false), Shebang::None, "a byte-order mark first");
+        assert_eq!(shebang(b"\xef\xbb\xbf#!/bin/sh\n", true), Shebang::None);
+        assert_eq!(shebang(b"console.log(1)\n", false), Shebang::None);
+        assert_eq!(shebang(b"", true), Shebang::None);
+    }
+
+    /// bun on Windows, as a command prompt finds it.
+    #[test]
+    fn a_runtime_is_found_as_a_command_prompt_finds_it() {
+        let files = ["c:/npm/bun.cmd", "c:/npm/bun.ps1", "c:/npm/bun", "c:/bun/bun.exe", "c:/js/bun.js", "c:/npm/npx.cmd", "c:/bat/bun.bat"];
+        // Windows finds a file whatever the letter case of its name.
+        let spelt = |file: &std::path::Path| file.to_string_lossy().replace('\\', "/").to_lowercase();
+        let is_file = |file: &std::path::Path| files.iter().any(|f| *f == spelt(file));
+        let find = |name: &str, dirs: &[&str], pathext: &str| find_program(name, dirs.iter().map(PathBuf::from), pathext, is_file).map(|f| spelt(&f));
+        // The first directory of PATH that has it, whatever the extension.
+        assert_eq!(find("bun", &["C:/npm", "C:/bun"], DEFAULT_PATHEXT).as_deref(), Some("c:/npm/bun.cmd"));
+        assert_eq!(find("bun", &["C:/bun", "C:/npm"], DEFAULT_PATHEXT).as_deref(), Some("c:/bun/bun.exe"));
+        assert_eq!(find("bun", &["", "C:/none", "C:/bun"], ".exe;.CMD").as_deref(), Some("c:/bun/bun.exe"));
+        // In one directory, in the order of PATHEXT.
+        assert_eq!(find("bun", &["C:/bat"], ".CMD;.BAT").as_deref(), Some("c:/bat/bun.bat"));
+        // Only what a program can be started from: not a .ps1, a sh script or a .js.
+        assert_eq!(find("bun", &["C:/js", "C:/npm"], ".JS;.PS1;.CMD").as_deref(), Some("c:/npm/bun.cmd"));
+        assert_eq!(find("bun", &["C:/npm"], ".EXE"), None);
+        assert_eq!(find("bun", &[], DEFAULT_PATHEXT), None);
+        // npx, as a `#!/usr/bin/env -S npx tsx` line names it.
+        assert_eq!(find("npx", &["C:/bun", "C:/npm"], DEFAULT_PATHEXT).as_deref(), Some("c:/npm/npx.cmd"));
+        // A name with its extension is looked for as it is.
+        assert_eq!(find("bun.exe", &["C:/npm", "C:/bun"], ".CMD").as_deref(), Some("c:/bun/bun.exe"));
+        // The file as it is named, not in PATHEXT's capitals.
+        let found = find_program("bun", [PathBuf::from("C:/npm")], ".COM;.EXE;.BAT;.CMD", is_file).unwrap();
+        assert_eq!(found.file_name().and_then(|f| f.to_str()), Some("bun.cmd"));
+        assert!(is_batch_file(std::path::Path::new("C:/npm/bun.CMD")) && is_batch_file(std::path::Path::new("x.bat")));
+        assert!(!is_batch_file(std::path::Path::new("C:/bun/bun.exe")));
+    }
+
+    /// As the package managers' shims read the `#!` line, on Windows.
     #[test]
     fn the_shebang_names_the_interpreter() {
         assert_eq!(interpreter("#!/usr/bin/env node"), Some(vec!["node".to_string()]));
@@ -504,6 +936,9 @@ mod tests {
         assert_eq!(reported(), expected);
     }
 
+    /// On Windows, as the shims start the entry: what the `#!` line names and
+    /// nothing else, but bun after node; without a line, bun, then node (not
+    /// for TypeScript).
     #[test]
     fn the_script_decides_which_runtime_is_tried_first() {
         let dir = std::env::temp_dir().join(format!("rustify-fallback-{}", std::process::id()));
@@ -514,12 +949,34 @@ mod tests {
             path
         };
         assert_eq!(names(&file("a.js", "#!/usr/bin/env node\nx")), ["node", "bun"]);
-        assert_eq!(names(&file("b.js", "#!/usr/bin/env bun\nx")), ["bun", "node"]);
+        // A line naming bun never goes to node, whatever the file is.
+        assert_eq!(names(&file("b.js", "#!/usr/bin/env bun\nx")), ["bun"]);
+        assert_eq!(names(&file("b.mjs", "#!/usr/bin/env bun\r\nimport x from \"./src/server\";\r\n")), ["bun"]);
+        assert_eq!(names(&file("b2.js", "#!/usr/bin/env -S bun --smol\nx")), ["bun --smol"]);
         assert_eq!(names(&file("c.js", "console.log(1)")), ["bun", "node"]);
         assert_eq!(names(&file("d.ts", "#!/usr/bin/env bun\nx")), ["bun"]);
-        assert_eq!(names(&file("e.ts", "#!/usr/bin/env npx tsx\nx")), ["npx tsx", "bun"]);
+        assert_eq!(names(&file("e.ts", "#!/usr/bin/env npx tsx\nx")), ["npx tsx"]);
+        assert_eq!(names(&file("e.js", "#!/usr/bin/env tsx\nx")), ["tsx"]);
         assert_eq!(names(&file("f.ts", "#!/usr/bin/env node\nx")), ["node", "bun"]);
         assert_eq!(names(&dir.join("missing.js")), ["bun", "node"]);
+        // Without a `#!` line, everywhere: bun, then node unless it is TypeScript.
+        assert_eq!(fallbacks(&dir.join("g.js")), ["bun", "node"]);
+        assert_eq!(fallbacks(&dir.join("h.mts")), ["bun"]);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// What a Windows user reads when no runtime could be started.
+    #[test]
+    fn a_missing_runtime_is_named() {
+        let script = std::path::Path::new("C:\\pkg\\wtx.mjs");
+        let missing = |names: &[&'static str]| names.iter().map(|n| (*n, None)).collect::<Vec<_>>();
+        assert_eq!(missing_runtime(script, true, &missing(&["bun"])), "cannot run C:\\pkg\\wtx.mjs: its #! line names bun; bun was not found in PATH. See https://bun.sh");
+        assert_eq!(missing_runtime(script, true, &missing(&["node", "bun"])), "cannot run C:\\pkg\\wtx.mjs: its #! line names node; neither node nor bun was found in PATH");
+        assert_eq!(missing_runtime(script, true, &missing(&["npx"])), "cannot run C:\\pkg\\wtx.mjs: its #! line names npx; npx was not found in PATH");
+        assert_eq!(missing_runtime(script, false, &missing(&["bun", "node"])), "cannot run C:\\pkg\\wtx.mjs: neither bun nor node was found in PATH");
+        assert_eq!(missing_runtime(script, false, &missing(&["bun"])), "cannot run C:\\pkg\\wtx.mjs: it needs bun; bun was not found in PATH. See https://bun.sh");
+        let failed = [("node", Some(std::io::Error::from(std::io::ErrorKind::PermissionDenied))), ("bun", None)];
+        let text = missing_runtime(script, true, &failed);
+        assert!(text.starts_with("cannot run C:\\pkg\\wtx.mjs: its #! line names node; node could not be started (") && text.ends_with("), and bun was not found in PATH"), "{text}");
     }
 }

@@ -199,8 +199,12 @@ fn a_binary_without_the_package() {
     assert!(stderr(&output).contains("not available in the standalone binary"), "{output:?}");
 }
 
-/// bin/qqdocs.ts is TypeScript and names bun in its first line. Without bun
-/// the binary says so; it does not offer the file to node.
+/// bin/qqdocs.ts is TypeScript and names bun in its first line. The binary
+/// starts it as the system does (js_fallback v6), through /usr/bin/env, so
+/// without bun it is env that says so, in its words (GNU's
+/// `/usr/bin/env: 'bun': No such file or directory`, macOS's `env: bun: No
+/// such file or directory`) and with its exit code, as when the command was
+/// the script itself; the file is not offered to node.
 #[test]
 fn without_bun_the_javascript_is_not_given_to_node() {
     let sandbox = Sandbox::new("no-bun");
@@ -209,7 +213,8 @@ fn without_bun_the_javascript_is_not_given_to_node() {
     let output = sandbox.command(&["open", "x"]).env("PATH", sandbox.dir.join("bin")).output().unwrap();
     assert_eq!(output.status.code(), Some(127), "{output:?}");
     assert_eq!(stdout(&output), "");
-    assert!(stderr(&output).contains("it needs bun"), "{output:?}");
+    let said = stderr(&output);
+    assert!(said.contains("env") && said.contains("bun") && said.contains("No such file or directory"), "{output:?}");
     // What the binary answers itself needs neither.
     let output = sandbox.command(&["usage"]).env("PATH", sandbox.dir.join("bin")).output().unwrap();
     assert!(stdout(&output).starts_with("API usage"), "{output:?}");
