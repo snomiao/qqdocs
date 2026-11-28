@@ -201,9 +201,10 @@ fn a_binary_without_the_package() {
 
 /// bin/qqdocs.ts is TypeScript and names bun in its first line. The binary
 /// starts it as the system does (js_fallback v6), through /usr/bin/env, so
-/// without bun it is env that says so, in its words (GNU's
-/// `/usr/bin/env: 'bun': No such file or directory`, macOS's `env: bun: No
-/// such file or directory`) and with its exit code, as when the command was
+/// without bun it is env that says so, in its words (GNU coreutils 9.7's
+/// `env: 'bun': No such file or directory`, with curly quotes in a UTF-8
+/// locale, macOS's `env: bun: No such file or directory`) and with its exit
+/// code, as when the command was
 /// the script itself; the file is not offered to node.
 #[test]
 fn without_bun_the_javascript_is_not_given_to_node() {
