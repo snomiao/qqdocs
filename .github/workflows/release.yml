@@ -1,23 +1,54 @@
 name: Release
 
+# A release is decided by semantic-release from the commits on main, built for
+# every platform, install-tested, and only then tagged and published:
+#
+#   plan     the type-check and tests the release always ran, then: which
+#            version would this commit release? (nothing is written)
+#   build    rust-npm-release.yml at that version: Rust `qqdocs` for six
+#            platforms, the parity proof against the TypeScript, packed with
+#            the TypeScript and installed with bun and npm on Linux, macOS,
+#            Windows
+#   release  semantic-release: CHANGELOG.md, the version in package.json and
+#            the release commit, git tag, GitHub release; then the standalone
+#            `bun build --compile` binaries, uploaded to that GitHub release
+#   publish  npm: the platform builds, then qqdocs, as packed by build
+#   verify   install qqdocs from npm on every OS and run it
+#
+# Nothing is tagged or published unless build passed. `rehearse` runs plan and
+# build only. If publish or verify fails, "Re-run failed jobs" finishes the
+# same version; publishing a version twice is harmless.
+#
+# The build pipeline lives in https://github.com/snomiao/rustify. npm trusted
+# publishing is configured for this file; the platform builds are versions of
+# qqdocs, so they need no setup of their own.
+
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      rehearse:
+        description: "Build, pack and install-test on every platform, but tag and publish nothing"
+        type: boolean
+        default: false
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
-  release:
-    name: Release
+  plan:
+    name: Plan
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
-      contents: write
-      issues: write
-      pull-requests: write
-      id-token: write
+      contents: write # semantic-release checks that it could push
+    outputs:
+      version: ${{ steps.next.outputs.version }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -29,10 +60,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
-
-      - name: Upgrade npm (required for trusted publishing / OIDC)
-        run: npm install -g npm@latest
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -48,33 +75,137 @@ jobs:
       - name: Test
         run: bun test || echo "no tests"
 
+      # semantic-release logs "The next release version is 1.2.3" (or "There
+      # is no previous release, the next release version is 1.0.0") on a line
+      # of its own scope; with nothing to release it logs neither. Its
+      # plugins' lines ("[semantic-release] [@semantic-release/commit-analyzer]
+      # › ℹ  Analyzing commit: ...") and the release notes after it repeat
+      # commit messages, so only that line, the last of its kind, is taken.
+      - name: Next version (dry run)
+        id: next
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          bunx semantic-release --dry-run | tee semantic-release.log
+          version="$(sed -E 's/\x1b\[[0-9;]*m//g' semantic-release.log \
+            | sed -nE 's/^\[[^]]*\] \[semantic-release\] [^[]*(The|There is no previous release, the) next release version is ([0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*)$/\2/p' \
+            | tail -n 1)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Next version: ${version:-none, nothing to release}"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.version != '' || inputs.rehearse
+    uses: ./.github/workflows/rust-npm-release.yml
+    with:
+      version: ${{ needs.plan.outputs.version || format('0.0.0-rehearsal.{0}', github.run_number) }}
+
+  release:
+    name: Release
+    needs: [plan, build]
+    if: needs.plan.outputs.version != '' && !inputs.rehearse
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      version: ${{ steps.released.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install
+
+      # Writes CHANGELOG.md and the version, commits them, tags, writes the
+      # GitHub release. It does not publish to npm (npmPublish is false in
+      # package.json); the publish job does.
       - name: Semantic Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bunx semantic-release
 
-      - name: Publish to npm if version not on registry
+      # The tag is on the release commit @semantic-release/git made on top of
+      # the commit that was built. On a re-run of this job semantic-release
+      # finds main ahead and does nothing, and the tag from the first run
+      # still says what was released.
+      - name: Confirm the release
+        id: released
+        shell: bash
         env:
-          NPM_CONFIG_PROVENANCE: "true"
+          PLANNED: ${{ needs.plan.outputs.version }}
         run: |
-          PKG_VERSION=$(node -p "require('./package.json').version")
-          if npm view "qqdocs@$PKG_VERSION" version >/dev/null 2>&1; then
-            echo "qqdocs@$PKG_VERSION already on npm, skipping publish"
+          tagged="$(git rev-parse -q --verify "refs/tags/v$PLANNED^{commit}" || true)"
+          parent="$(if [ -n "$tagged" ]; then git rev-parse -q --verify "$tagged^" || true; fi)"
+          if [ -n "$tagged" ] && { [ "$tagged" = "$GITHUB_SHA" ] || [ "$parent" = "$GITHUB_SHA" ]; }; then
+            echo "version=$PLANNED" >> "$GITHUB_OUTPUT"
+            echo "Released v$PLANNED"
+          elif [ -n "$tagged" ] || [ -n "$(git tag --points-at HEAD)" ]; then
+            echo "::error::built v$PLANNED from $GITHUB_SHA, but v$PLANNED is ${tagged:-not a tag} and HEAD is tagged '$(git tag --points-at HEAD | paste -sd' ' -)'"
+            exit 1
           else
-            echo "Publishing qqdocs@$PKG_VERSION with provenance"
-            npm publish --provenance --access public
+            # main moved on while this run was building; the newer run releases.
+            echo "::notice::no release from this commit"
           fi
 
       - name: Build cross-platform binaries
+        if: steps.released.outputs.version != ''
         run: bun run build:all
 
       - name: Upload binaries to GitHub release
+        if: steps.released.outputs.version != ''
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.released.outputs.version }}
         run: |
-          PKG_VERSION=$(node -p "require('./package.json').version")
-          TAG="v${PKG_VERSION}"
+          TAG="v${VERSION}"
           for f in dist/qqdocs-*; do
             echo "Uploading $f to $TAG"
             gh release upload "$TAG" "$f" --clobber || echo "skipped $f (release may not exist)"
           done
+
+  publish:
+    name: Publish
+    needs: [build, release]
+    if: needs.release.outputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing (OIDC) + provenance
+    steps:
+      # The platform builds first, the package users install last.
+      - uses: snomiao/rustify/actions/publish@releases/v1
+
+  # The same commands as the smoke test in rust-npm-release.yml; keep the two
+  # in step.
+  verify:
+    needs: [build, publish]
+    uses: snomiao/rustify/.github/workflows/rust-npm-verify.yml@releases/v1
+    with:
+      smoke: qqdocs --help
+      smoke-expect: List live Tencent Docs MCP tools
+      smoke-env: |
+        TZ=UTC
+      smoke-extra: |
+        [handback] qqdoc --help => List live Tencent Docs MCP tools
+        [native:linux,darwin] [handback:win32] qqdocs usage => API usage (Tencent Docs MCP):
+        [native:linux,darwin] [handback:win32] qqdocs usage calibrate --today 3 => Calibrated: today=3
+        [native:linux,darwin] [handback:win32] qqdoc usage => 3/100
+        [1] [handback] qqdocs tools => TENCENT_DOCS_TOKEN not set

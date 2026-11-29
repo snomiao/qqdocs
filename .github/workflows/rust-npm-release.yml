@@ -4,7 +4,11 @@
 # Linux, macOS and Windows (x64 and arm64) that `bun i -g` / `npm i -g` gives
 # working `qqdocs` and `qqdoc` commands.
 #
-# It does not publish. Releases still go through release.yml.
+# It does not publish. release.yml calls it (workflow_call) to build a
+# release at the version semantic-release decided, so a release is packed and
+# proven with the inputs below, and then publishes from a job of its own:
+# npm's trusted publisher is set up for release.yml, the workflow a release
+# starts from.
 #
 # The pipeline lives in https://github.com/snomiao/rustify.
 
@@ -26,6 +30,22 @@ on:
         description: "Version to build, without a leading v (default: the version in rs/Cargo.toml)"
         required: false
         type: string
+  workflow_call:
+    inputs:
+      version:
+        description: "Version to build, without a leading v (default: the version in rs/Cargo.toml)"
+        required: false
+        type: string
+      npm_tag:
+        description: "npm dist-tag the release is packed for"
+        required: false
+        default: latest
+        type: string
+      publish:
+        description: "Kept for the shape of rustify's release template; this workflow has no publish job and publishes nothing either way. release.yml publishes."
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   build:
@@ -34,6 +54,7 @@ jobs:
       manifest: rs/Cargo.toml
       bins: qqdocs
       version: ${{ inputs.version }}
+      npm-tag: ${{ inputs.npm_tag || 'latest' }}
       # --help is yargs's, so it is handed to bin/qqdocs.ts on every machine.
       # (--version is no use as the check: installed with bun, yargs cannot
       # find the package and prints "unknown", today as well.)
