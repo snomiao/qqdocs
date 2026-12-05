@@ -1,3 +1,10 @@
+## [1.26.1](https://github.com/snomiao/qqdocs/compare/v1.26.0...v1.26.1) (2026-12-05)
+
+
+### Performance Improvements
+
+* qqdocs is a native binary that answers the read-only commands ([#5](https://github.com/snomiao/qqdocs/issues/5)) ([0bbea22](https://github.com/snomiao/qqdocs/commit/0bbea2230b01c4c5e88b333ee957d258900b91ae)), closes [#2](https://github.com/snomiao/qqdocs/issues/2) [#3](https://github.com/snomiao/qqdocs/issues/3) [#4](https://github.com/snomiao/qqdocs/issues/4)
+
 # [1.26.0](https://github.com/snomiao/qqdocs/compare/v1.25.0...v1.26.0) (2026-06-19)
 
 
