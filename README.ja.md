@@ -27,6 +27,8 @@ bun add -g qqdocs     # `qqdocs` CLI として
 - `qqdocs`（正式名称）
 - `qqdoc`（タイプミスに強いエイリアス）
 
+どちらもネイティブバイナリです。インストール時に Linux・macOS・Windows（x64 または arm64）に合ったビルドが選ばれます。Bun の出力が変わり得ない環境では、読み取り専用のコマンド（`tools`、`ls`、`search`、`read`、`info`、`usage`、`perm get`、`space list`、`space ls`、`canvas read`、`canvas find`、`sync`）にバイナリ自身が応答します。条件は次のとおりです。端末が接続されていないこと。タイムゾーンが UTC であること（macOS では `TZ=UTC` で指定）。カレントディレクトリとその上位に `package.json`、`tsconfig.json`、`jsconfig.json` がないこと。Windows でないこと。つまりスクリプト、CI ジョブ、コンテナです。それ以外の場合と、書き込みを行うコマンドでは、これまでどおり TypeScript を実行するため、Bun は引き続き必要です。
+
 ## 認証
 
 [docs.qq.com の MCP 設定ページ](https://docs.qq.com/openapi/mcp)で

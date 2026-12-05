@@ -26,6 +26,8 @@ bun add -g qqdocs     # 安装 `qqdocs` 命令行
 - `qqdocs`（标准名称）
 - `qqdoc`（容错别名）
 
+这两个命令都是原生二进制：安装时会自动选择适合 Linux、macOS 或 Windows（x64 或 arm64）的构建。在不会影响 Bun 输出的环境里，只读命令（`tools`、`ls`、`search`、`read`、`info`、`usage`、`perm get`、`space list`、`space ls`、`canvas read`、`canvas find`、`sync`）由它直接回答。条件是：没有连接终端；时区为 UTC（macOS 上需用 `TZ=UTC` 设置）；当前目录及其上级目录里没有 `package.json`、`tsconfig.json` 或 `jsconfig.json`；不在 Windows 上。也就是脚本、CI 任务和容器。其它情况，以及会写入的命令，仍像以前一样运行 TypeScript，所以仍然需要 Bun。
+
 ## 鉴权
 
 在[docs.qq.com MCP 设置页](https://docs.qq.com/openapi/mcp)获取 token，
