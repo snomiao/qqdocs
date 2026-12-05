@@ -26,6 +26,8 @@ bun add -g qqdocs     # `qqdocs` CLI로 설치
 - `qqdocs`(표준 이름)
 - `qqdoc`(오타 허용 별칭)
 
+둘 다 네이티브 바이너리입니다. 설치할 때 Linux, macOS, Windows(x64 또는 arm64)에 맞는 빌드가 선택됩니다. Bun의 출력이 달라질 수 없는 환경에서는 읽기 전용 명령(`tools`, `ls`, `search`, `read`, `info`, `usage`, `perm get`, `space list`, `space ls`, `canvas read`, `canvas find`, `sync`)에 바이너리가 직접 응답합니다. 조건은 다음과 같습니다. 터미널이 연결되어 있지 않을 것, 시간대가 UTC일 것(macOS에서는 `TZ=UTC`로 지정), 현재 디렉터리와 상위 디렉터리에 `package.json`, `tsconfig.json`, `jsconfig.json`이 없을 것, Windows가 아닐 것. 즉 스크립트, CI 작업, 컨테이너입니다. 그 밖의 경우와 쓰기 명령은 이전과 같이 TypeScript를 실행하므로 Bun이 계속 필요합니다.
+
 ## 인증
 
 [docs.qq.com MCP 설정 페이지](https://docs.qq.com/openapi/mcp)에서 토큰을

@@ -26,6 +26,16 @@ Published binaries:
 - `qqdocs` (canonical)
 - `qqdoc` (typo-tolerant alias)
 
+Both are a native binary: the install picks the build for Linux, macOS or
+Windows, x64 or arm64. It answers the commands that only read (`tools`, `ls`,
+`search`, `read`, `info`, `usage`, `perm get`, `space list`, `space ls`,
+`canvas read`, `canvas find`, `sync`) itself where nothing can change what Bun
+would print: no terminal attached, the time zone is UTC (on macOS, set with
+`TZ=UTC`), no `package.json`, `tsconfig.json` or `jsconfig.json` in the current
+directory or above it, and not on Windows. That is scripts, CI jobs and
+containers. Everywhere else, and for the commands that write, it runs the
+TypeScript as before, so Bun is still required.
+
 ## Auth
 
 Get a token from [docs.qq.com MCP settings](https://docs.qq.com/openapi/mcp)
