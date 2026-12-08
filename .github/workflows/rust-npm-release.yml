@@ -90,3 +90,12 @@ jobs:
         [native:linux,darwin] [handback:win32] qqdocs usage calibrate --today 3 => Calibrated: today=3
         [native:linux,darwin] [handback:win32] qqdoc usage => 3/100
         [1] [handback] qqdocs tools => TENCENT_DOCS_TOKEN not set
+      # On a machine with node and no bun (the launcher starts with
+      # `#!/usr/bin/env node`): `usage` is the binary's own on Linux and
+      # macOS; what it hands back to bin/qqdocs.ts, which is TypeScript and
+      # runs on bun only, says so.
+      smoke-node-only: |
+        [127] qqdocs --help => qqdocs needs bun for --help: https://bun.sh
+        [on:linux,darwin] [native] qqdocs usage => API usage (Tencent Docs MCP):
+        [on:win32] [127] [handback] qqdocs usage => qqdocs needs bun for usage: https://bun.sh
+        [127] [handback] qqdoc --help => qqdoc needs bun for --help: https://bun.sh
