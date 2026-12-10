@@ -1,3 +1,10 @@
+# [1.27.0](https://github.com/snomiao/qqdocs/compare/v1.26.2...v1.27.0) (2026-12-10)
+
+
+### Features
+
+* tell users when a newer qqdocs is out, and add `qqdocs upgrade` ([e2660ca](https://github.com/snomiao/qqdocs/commit/e2660ca012f84b65b8f48838f2904501abb31a92))
+
 ## [1.26.2](https://github.com/snomiao/qqdocs/compare/v1.26.1...v1.26.2) (2026-12-10)
 
 
