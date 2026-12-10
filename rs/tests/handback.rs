@@ -199,13 +199,10 @@ fn a_binary_without_the_package() {
     assert!(stderr(&output).contains("not available in the standalone binary"), "{output:?}");
 }
 
-/// bin/qqdocs.ts is TypeScript and names bun in its first line. The binary
-/// starts it as the system does (js_fallback v6), through /usr/bin/env, so
-/// without bun it is env that says so, in its words (GNU coreutils 9.7's
-/// `env: 'bun': No such file or directory`, with curly quotes in a UTF-8
-/// locale, macOS's `env: bun: No such file or directory`) and with its exit
-/// code, as when the command was
-/// the script itself; the file is not offered to node.
+/// An entry whose line names bun, without bun: the binary says in one line
+/// that the command needs bun (rustify's hand-back helper v8), exit 127, where
+/// env used to say `No such file or directory`. The file is not offered to
+/// node: it is TypeScript, which node does not run from inside node_modules.
 #[test]
 fn without_bun_the_javascript_is_not_given_to_node() {
     let sandbox = Sandbox::new("no-bun");
@@ -215,7 +212,7 @@ fn without_bun_the_javascript_is_not_given_to_node() {
     assert_eq!(output.status.code(), Some(127), "{output:?}");
     assert_eq!(stdout(&output), "");
     let said = stderr(&output);
-    assert!(said.contains("env") && said.contains("bun") && said.contains("No such file or directory"), "{output:?}");
+    assert!(said.ends_with(" needs bun for open: https://bun.sh\n") && !said.contains("NODE:"), "{output:?}");
     // What the binary answers itself needs neither.
     let output = sandbox.command(&["usage"]).env("PATH", sandbox.dir.join("bin")).output().unwrap();
     assert!(stdout(&output).starts_with("API usage"), "{output:?}");
