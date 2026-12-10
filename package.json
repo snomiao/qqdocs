@@ -29,6 +29,7 @@
   "files": [
     "src/",
     "bin/",
+    "updates.mjs",
     "README.md",
     "LICENSE"
   ],
