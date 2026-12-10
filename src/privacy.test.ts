@@ -7,6 +7,10 @@ const repoRoot = resolve(import.meta.dir, "..");
 const IGNORED_TRACKED_FILES = new Set([
   ".gitleaks.toml",
   "src/privacy.test.ts",
+  // Copied unchanged from rustify's templates. Their own tests use made-up
+  // home directories (/home/u, /home/you).
+  "rs/src/js_fallback.rs",
+  "rs/src/update_check.rs",
 ]);
 const PRIVACY_PATTERNS: Array<{ label: string; regex: RegExp }> = [
   {

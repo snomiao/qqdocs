@@ -103,6 +103,7 @@ qqdocs flowchart <title> --file diagram.mmd          # read Mermaid from file
 qqdocs sync                                          # cache recent + root docs to ~/.qqdocs/cache.json
 qqdocs usage [--tier free|member|plus]               # show API call quota progress bars
 qqdocs completion                                    # prints a shell completion script
+qqdocs upgrade [--check] [--to <version>]            # update a global install (see Updates)
 ```
 
 ## Shell completion
@@ -151,6 +152,38 @@ New documents are private by default.
 `qqdocs perm get` can report all three states.
 `qqdocs perm set` accepts `private|link-read|link-edit`, but Tencent Docs MCP currently only supports setting the public modes, so `private` prints a clear unsupported message.
 The `create` command also prints the new document's initial policy plus ready-to-run `qqdocs perm get` and `qqdocs perm set` commands.
+
+## Updates
+
+A global install (`bun add -g`, `npm i -g`, `pnpm add -g`) asks the npm
+registry for a newer version at most once a day, in the background, so no
+command waits for it. When there is one, `qqdocs` says so on stderr after the
+command's output, and only when stderr is a terminal:
+
+```
+qqdocs 1.27.0 is available (this is 1.26.1). Update: bun add -g qqdocs@latest
+(QQDOCS_UPDATES=off turns these notices off.)
+```
+
+```bash
+qqdocs upgrade                  # update with the package manager that installed it
+qqdocs upgrade --check          # only say whether a newer version is out
+qqdocs upgrade --to 1.27.0      # a version or a dist-tag instead of latest
+```
+
+- `QQDOCS_UPDATES=off|notify|auto` picks what happens; `notify` is the
+  default. `auto` also installs the update in the background, and the new
+  version runs from the next start.
+- `QQDOCS_NO_UPDATE_NOTIFIER=1` or `NO_UPDATE_NOTIFIER=1` turns it off.
+- It is off in CI (when `CI` is set) and when `NODE_ENV=test`.
+- A copy that is not a global install (a project's dependency, `bunx`, a
+  checkout) gets no notice and is never touched: there the project's lockfile
+  decides. `qqdocs upgrade` leaves it alone and says how to update it.
+  Importing the library checks nothing.
+
+The last check is kept in `~/.cache/qqdocs/update-check.txt`
+(`%LOCALAPPDATA%\qqdocs\` on Windows). The levels and the rules behind them:
+[docs/updates.md](https://github.com/snomiao/rustify/blob/main/docs/updates.md).
 
 ## Library
 

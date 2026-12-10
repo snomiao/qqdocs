@@ -46,6 +46,17 @@ import {
   printUsageWarningIfNeeded,
 } from "../src/index";
 import { config } from "../src/config";
+import { onStart, packageRoot, upgrade, versionAt } from "../updates.mjs";
+
+// Update notices (updates.mjs; README "Updates"): at most one check a day in
+// the background, and a line on stderr at exit when a newer version is out.
+// Here in the CLI only: importing the library stays silent. Not for
+// `upgrade`, which reports for itself, as it does in the binary.
+const PACKAGE = "qqdocs";
+const TOOL = "qqdocs";
+if (hideBin(process.argv)[0] !== "upgrade") {
+  onStart({ pkg: PACKAGE, tool: TOOL, from: import.meta.url, level: "notify" });
+}
 
 await yargs(hideBin(process.argv))
   .scriptName(resolveScriptName())
@@ -237,7 +248,16 @@ await yargs(hideBin(process.argv))
       content: argv.content,
       perm: argv.perm,
     }))
-  .demandCommand(1, "Specify a subcommand: tools, raw, ls, search, read, rename, open, delete, info, import, perm, space, canvas, flowchart, sync, usage, create")
+  .command("upgrade", "Update qqdocs with the package manager that installed it", y => y
+    .option("check", { type: "boolean", describe: "Only say whether a newer version is out" })
+    .option("to", { type: "string", describe: "Version or dist-tag to install (default: latest)" }),
+    async argv => {
+      const root = packageRoot(import.meta.url, PACKAGE);
+      const current = (root && versionAt(root)) || "unknown";
+      const args = [...(argv.check ? ["--check"] : []), ...(argv.to === undefined ? [] : ["--to", String(argv.to)])];
+      process.exit(await upgrade({ pkg: PACKAGE, tool: TOOL, current, root, args }));
+    })
+  .demandCommand(1, "Specify a subcommand: tools, raw, ls, search, read, rename, open, delete, info, import, perm, space, canvas, flowchart, sync, usage, create, upgrade")
   .completion("completion", "Generate shell completion script (source it in your shell rc)")
   .strict()
   .help()
