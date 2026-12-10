@@ -1,3 +1,10 @@
+## [1.26.2](https://github.com/snomiao/qqdocs/compare/v1.26.1...v1.26.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* qqdoc on a machine with node and no bun ([a4067a9](https://github.com/snomiao/qqdocs/commit/a4067a9cdec5ecf4f0afab77ada69f3e60343a24))
+
 ## [1.26.1](https://github.com/snomiao/qqdocs/compare/v1.26.0...v1.26.1) (2026-12-05)
 
 
