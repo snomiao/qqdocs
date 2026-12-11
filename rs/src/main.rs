@@ -13,8 +13,9 @@ mod js_fallback;
 mod json;
 mod mcp;
 // Update notices and `qqdocs upgrade` (README "Updates"). Unused here: its
-// `poll`, for long-running processes, which qqdocs has none of, and
-// `TEMPLATE`, which names the template version the file was copied from.
+// `poll` and the `version_on_disk` it reads, for long-running processes,
+// which qqdocs has none of, and `TEMPLATE`, which names the template version
+// the file was copied from.
 #[allow(dead_code)]
 mod update_check;
 mod usage;
@@ -38,7 +39,9 @@ fn main() {
     // Arguments that are not Unicode are for the JavaScript to deal with.
     let args: Option<Vec<String>> = std::env::args_os().skip(1).map(|arg| arg.into_string().ok()).collect();
     // Before anything runs: starts the day's update check in the background
-    // when it is due, and keeps the notice for after the output.
+    // when it is due, and keeps the notice for after the output. Not for
+    // `upgrade`, which checks for itself: its install must not meet one that
+    // a background check would start.
     let config = update_check::Config {
         tool: "qqdocs",
         package: "qqdocs",
@@ -47,7 +50,10 @@ fn main() {
         level: update_check::Level::Notify,
         interval: update_check::DAY,
     };
-    let updates = update_check::start(&config);
+    let updates = match &args {
+        Some(args) if update_check::is_upgrade(args) => None,
+        _ => Some(update_check::start(&config)),
+    };
     if let Some(args) = args.filter(|_| native()) {
         // updates.mjs, with node or bun: what the JavaScript's `upgrade` runs.
         if args.first().map(String::as_str) == Some("upgrade") && upgrade_args(&args[1..]) {
@@ -82,7 +88,7 @@ fn upgrade_args(rest: &[String]) -> bool {
 ///
 /// A bug in a ported command must not cost the user their command: a panic
 /// before the effects are carried out hands the invocation back too.
-fn run(command: &Command, warns: bool, updates: update_check::Updates) {
+fn run(command: &Command, warns: bool, updates: Option<update_check::Updates>) {
     let report = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
     let outcome = std::panic::catch_unwind(|| {
@@ -98,7 +104,7 @@ fn run(command: &Command, warns: bool, updates: update_check::Updates) {
 
 /// Carries out what a successful command leaves to be done, in the order the
 /// TypeScript gets to it, and ends the process.
-fn finish(env: &Env, effects: &Effects, warns: bool, updates: update_check::Updates) -> ! {
+fn finish(env: &Env, effects: &Effects, warns: bool, updates: Option<update_check::Updates>) -> ! {
     // `incrementUsage()` after each call, then `setCachedDoc()`.
     usage::record_calls(env, effects.calls);
     if let Some(document) = &effects.remember {
@@ -116,7 +122,9 @@ fn finish(env: &Env, effects: &Effects, warns: bool, updates: update_check::Upda
     // The update notice, which bin/qqdocs.ts prints as the process exits. It
     // is only ever kept for a terminal, where `Env::startup` hands back, so
     // there the JavaScript prints it.
-    updates.finish();
+    if let Some(updates) = updates {
+        updates.finish();
+    }
     std::process::exit(0)
 }
 

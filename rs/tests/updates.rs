@@ -5,6 +5,10 @@
 //! updates off (`CI` among them). src/updates.test.ts holds bin/qqdocs.ts to
 //! the same.
 //!
+//! Each copy of the package keeps its own state,
+//! `<cache>/qqdocs/update-check-<copy id>.txt`: these tests find it by that
+//! pattern.
+//!
 //! node or bun has to be on PATH.
 
 use std::collections::BTreeMap;
@@ -23,9 +27,15 @@ fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
 }
 
-/// An empty directory of the test's own.
+/// An empty directory of the test's own, under the long form of the temp
+/// directory. On Windows that may be named with 8.3 short names
+/// (`C:\Users\RUNNER~1\...`), which Rust's canonicalize expands and Node's
+/// realpath keeps: the binary and updates.mjs would then give the copy two
+/// different state files.
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("qqdocs-updates-{}-{name}", std::process::id()));
+    let temp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+    let temp = temp.to_str().and_then(|t| t.strip_prefix(r"\\?\")).map(PathBuf::from).unwrap_or(temp);
+    let dir = temp.join(format!("qqdocs-updates-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("home")).unwrap();
     dir
@@ -81,7 +91,7 @@ fn qqdocs(args: &[&str], registry: &str, dir: &Path, package: &Path) -> Command 
     let mut cmd = Command::new(BINARY);
     for (name, _) in std::env::vars_os() {
         let upper = name.to_string_lossy().to_ascii_uppercase();
-        let off = ["CI", "CONTINUOUS_INTEGRATION", "GITHUB_ACTIONS", "GITLAB_CI", "BUILDKITE", "TF_BUILD", "JENKINS_URL", "NO_UPDATE_NOTIFIER"].contains(&upper.as_str())
+        let off = ["CI", "CONTINUOUS_INTEGRATION", "GITHUB_ACTIONS", "GITLAB_CI", "BUILDKITE", "TF_BUILD", "JENKINS_URL", "NO_UPDATE_NOTIFIER", "SUDO_USER"].contains(&upper.as_str())
             || upper.starts_with("QQDOCS_")
             || upper.starts_with("NPM_CONFIG_");
         let steers = upper.starts_with("NODE_")
@@ -115,13 +125,21 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).replace("\r\n", "\n")
 }
 
-fn state_file(dir: &Path) -> PathBuf {
-    dir.join("cache").join("qqdocs").join("update-check.txt")
+/// Every file the update check keeps in the test's cache directory: the state
+/// of each copy (`update-check-<copy id>.txt`) and its install lock.
+fn state_files(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir.join("cache").join("qqdocs")) else {
+        return Vec::new();
+    };
+    entries.map(|entry| entry.unwrap().path()).filter(|path| path.file_name().unwrap().to_string_lossy().starts_with("update-check")).collect()
 }
 
-/// The state file's `key=value` lines; none when there is no file.
+/// The state of the one copy a test runs, as `key=value` lines; none when
+/// there is no state yet.
 fn state(dir: &Path) -> BTreeMap<String, String> {
-    let text = std::fs::read_to_string(state_file(dir)).unwrap_or_default();
+    let files: Vec<PathBuf> = state_files(dir).into_iter().filter(|path| path.extension().is_some_and(|ext| ext == "txt")).collect();
+    assert!(files.len() <= 1, "one copy, one state: {files:?}");
+    let text = files.first().map(|file| std::fs::read_to_string(file).unwrap()).unwrap_or_default();
     text.lines().filter_map(|line| line.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect()
 }
 
@@ -163,7 +181,7 @@ fn in_ci_nothing_is_written_or_printed() {
 
     let output = run(qqdocs(&["usage"], &url, &dir, &package).env("CI", "true"));
     answered(&output);
-    assert!(!dir.join("cache").join("qqdocs").exists(), "no state in CI");
+    assert_eq!(state_files(&dir), Vec::<PathBuf>::new(), "no state in CI");
     assert!(asked.lock().unwrap().is_empty(), "no check in CI");
 
     // Outside CI the same command starts the day's check in the background,
@@ -234,10 +252,6 @@ fn upgrade_help_exits_0_and_installs_nothing() {
     std::fs::write(fake.join("npm"), format!("#!/bin/sh\necho \"$*\" >> '{}'\n", log.display())).unwrap();
     std::fs::set_permissions(fake.join("npm"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = std::env::join_paths(std::iter::once(fake).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()))).unwrap();
-    // A check a moment ago: the binary starts none of its own.
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
-    std::fs::create_dir_all(state_file(&dir).parent().unwrap()).unwrap();
-    std::fs::write(state_file(&dir), format!("attempted={now}\nchecked={now}\n")).unwrap();
 
     let upgrade = |args: &[&str]| {
         let output = run(qqdocs(&[&["upgrade"][..], args].concat(), &url, &dir, &package).env("PATH", &path));
@@ -249,6 +263,9 @@ fn upgrade_help_exits_0_and_installs_nothing() {
     assert_eq!(help.status.code(), Some(0), "{help:?}");
     assert!(text(&help.stdout).contains("Update qqdocs with the package manager that installed it"), "{help:?}");
     assert_eq!(npm, "", "upgrade --help installs nothing");
+    // Nor does `upgrade` start the day's check, in the binary or in the
+    // JavaScript it hands `--help` to: no state yet.
+    assert_eq!(state_files(&dir), Vec::<PathBuf>::new());
 
     let (output, npm) = upgrade(&[]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
