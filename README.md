@@ -175,14 +175,19 @@ qqdocs upgrade --to 1.27.0      # a version or a dist-tag instead of latest
   default. `auto` also installs the update in the background, and the new
   version runs from the next start.
 - `QQDOCS_NO_UPDATE_NOTIFIER=1` or `NO_UPDATE_NOTIFIER=1` turns it off.
-- It is off in CI (when `CI` is set) and when `NODE_ENV=test`.
+- It is off in CI (when `CI` is set), when `NODE_ENV=test`, and under `sudo`.
 - A copy that is not a global install (a project's dependency, `bunx`, a
   checkout) gets no notice and is never touched: there the project's lockfile
   decides. `qqdocs upgrade` leaves it alone and says how to update it.
   Importing the library checks nothing.
 
-The last check is kept in `~/.cache/qqdocs/update-check.txt`
-(`%LOCALAPPDATA%\qqdocs\` on Windows). The levels and the rules behind them:
+Each installed copy keeps its last check in
+`~/.cache/qqdocs/update-check-<id>.txt` (`%LOCALAPPDATA%\qqdocs\` on
+Windows). The check and any install run in that directory with only the
+variables they need, so a project's `.env` (and the `TENCENT_DOCS_TOKEN` in
+it) never reaches them. `qqdocs upgrade` waits for an update that is being
+installed in the background instead of installing beside it. The levels and
+the rules behind them:
 [docs/updates.md](https://github.com/snomiao/rustify/blob/main/docs/updates.md).
 
 ## Library

@@ -46,15 +46,15 @@ import {
   printUsageWarningIfNeeded,
 } from "../src/index";
 import { config } from "../src/config";
-import { onStart, packageRoot, upgrade, versionAt } from "../updates.mjs";
+import { isUpgrade, onStart, packageRoot, upgrade, versionAt } from "../updates.mjs";
 
 // Update notices (updates.mjs; README "Updates"): at most one check a day in
 // the background, and a line on stderr at exit when a newer version is out.
 // Here in the CLI only: importing the library stays silent. Not for
-// `upgrade`, which reports for itself, as it does in the binary.
+// `upgrade`, which checks and reports for itself, as in the binary.
 const PACKAGE = "qqdocs";
 const TOOL = "qqdocs";
-if (hideBin(process.argv)[0] !== "upgrade") {
+if (!isUpgrade(hideBin(process.argv))) {
   onStart({ pkg: PACKAGE, tool: TOOL, from: import.meta.url, level: "notify" });
 }
 

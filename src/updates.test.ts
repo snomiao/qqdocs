@@ -3,10 +3,13 @@
 // registry of its own on 127.0.0.1 and a cache directory of its own, with
 // nothing set that turns updates off: `CI` is taken out, and the NODE_ENV=test
 // that bun test sets. rs/tests/updates.rs holds the binary to the same.
+// Each copy of the package keeps its own state: updates.mjs names it
+// (`stateFile`), <cache>/qqdocs/update-check-<copy id>.txt.
 import { describe, expect, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { delimiter, join, resolve } from "path";
+import { readState, stateFile } from "../updates.mjs";
 
 const repoRoot = resolve(import.meta.dir, "..");
 const version: string = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")).version;
@@ -28,7 +31,7 @@ function registry() {
   return { url: `http://127.0.0.1:${server.port}/`, asked, stop: () => server.stop(true) };
 }
 
-const OFF = ["CI", "CONTINUOUS_INTEGRATION", "GITHUB_ACTIONS", "GITLAB_CI", "BUILDKITE", "TF_BUILD", "JENKINS_URL", "NO_UPDATE_NOTIFIER", "NODE_ENV"];
+const OFF = ["CI", "CONTINUOUS_INTEGRATION", "GITHUB_ACTIONS", "GITLAB_CI", "BUILDKITE", "TF_BUILD", "JENKINS_URL", "NO_UPDATE_NOTIFIER", "NODE_ENV", "SUDO_USER"];
 
 /** This environment less what turns updates off, with the test's registry, cache directory and home. */
 function envFor(dir: string, registryUrl: string, extra: Record<string, string> = {}): Record<string, string> {
@@ -50,10 +53,16 @@ async function qqdocs(script: string, args: string[], env: Record<string, string
   return { stdout, stderr, code };
 }
 
-function state(dir: string): Record<string, string> {
-  const file = join(dir, "cache", "qqdocs", "update-check.txt");
-  if (!existsSync(file)) return {};
-  return Object.fromEntries(readFileSync(file, "utf8").split("\n").filter((line) => line.includes("=")).map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
+/** The state of the copy at `root`, in the test's cache directory. */
+function state(dir: string, root: string): Record<string, string> {
+  const cache = join(dir, "cache");
+  return readState(stateFile("qqdocs", { XDG_CACHE_HOME: cache, LOCALAPPDATA: cache }, process.platform, root));
+}
+
+/** Every file the update check keeps in the test's cache directory: each copy's state and install lock. */
+function stateFiles(dir: string): string[] {
+  const tool = join(dir, "cache", "qqdocs");
+  return existsSync(tool) ? readdirSync(tool).filter((name) => name.startsWith("update-check")) : [];
 }
 
 describe("updates", () => {
@@ -86,15 +95,15 @@ describe("updates", () => {
       expect(inCI.stdout).toStartWith("API usage (Tencent Docs MCP):\n");
       expect(inCI.stderr).toBe("");
       expect(inCI.code).toBe(0);
-      expect(existsSync(join(dir, "cache", "qqdocs"))).toBe(false);
+      expect(stateFiles(dir)).toEqual([]);
       expect(reg.asked).toEqual([]);
 
       const outside = await qqdocs(script, ["usage"], envFor(dir, reg.url));
       expect(outside.stdout).toBe(inCI.stdout);
       expect(outside.stderr).toBe("");
-      for (let waited = 0; !state(dir).checked && waited < 30_000; waited += 100) await Bun.sleep(100);
-      expect(state(dir).latest).toBe("9.9.9");
-      expect(state(dir).command).toBe("bun add -g qqdocs@latest");
+      for (let waited = 0; !state(dir, root).checked && waited < 30_000; waited += 100) await Bun.sleep(100);
+      expect(state(dir, root).latest).toBe("9.9.9");
+      expect(state(dir, root).command).toBe("bun add -g qqdocs@latest");
       expect(reg.asked).toEqual(["/qqdocs/latest", `/qqdocs/${version}`]);
     } finally {
       reg.stop();
@@ -132,6 +141,8 @@ describe("updates", () => {
       expect(help.code).toBe(0);
       expect(help.stdout).toContain("Update qqdocs with the package manager that installed it");
       expect(npmRuns()).toBe("");
+      // Nor does `upgrade` start the day's check: no state yet.
+      expect(stateFiles(dir)).toEqual([]);
 
       // Without --help the same copy is upgraded, so the above means something.
       const upgraded = await qqdocs(join(root, "bin", "qqdocs.ts"), ["upgrade"], env);
