@@ -1,3 +1,11 @@
+## [1.27.1](https://github.com/snomiao/qqdocs/compare/v1.27.0...v1.27.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* take the updates template v3 ([5ea63d1](https://github.com/snomiao/qqdocs/commit/5ea63d1f49c540edf4859ac9e0079cdf0b10bfcd))
+* take the updates template v4 ([79b51a4](https://github.com/snomiao/qqdocs/commit/79b51a4427ce25ea9d33b8cb9db0828ca015d310))
+
 # [1.27.0](https://github.com/snomiao/qqdocs/compare/v1.26.2...v1.27.0) (2026-12-10)
 
 
