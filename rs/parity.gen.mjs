@@ -183,6 +183,8 @@ const NOT_REPRODUCED = "a failure that is the runtime's to judge (no connection,
 const WINDOWS = "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared";
 const TERMINAL = "a terminal is opened with python3's pty module, which Windows does not have; there the binary hands a terminal back";
 const SYMLINK = "Git Bash's ln -s copies the file it is given and cannot make a link to nowhere";
+const LOCK_ON_WINDOWS =
+  "on Windows both sides are the JavaScript, whose lock on usage.json gives up after two seconds when thirty counts wait for it, and then loses some: 58 and 70 in one run (PR #9), 64 and 70 in another (688acb7)";
 
 // Sample data.
 const planA = { file_id: "dFzLAbBjFuBr", file_name: "Plan A", file_url: "https://docs.qq.com/doc/DZEZ6TEFiQmpGdUJy" };
@@ -333,6 +335,7 @@ add("ls: --dates on thirty documents when one call fails: thirty-one requests, t
   home: { ".qqdocs/usage.json": usageAt(40) },
   after: ['wc -l < "$TMPDIR/mcp.log"'],
   timeout: 300,
+  skip: { win32: LOCK_ON_WINDOWS },
 });
 add("ls: --dates when every call fails", ["ls", "--dates"], {
   mock: mock([recent([planA, budget]), rule("manage.query_file_info", rpcError("rate limited", { data: { message: "slow down" } }))], [1, 2]),
@@ -1753,6 +1756,7 @@ add("zone: the system's zone, the day of a calibration", ["usage", "calibrate", 
     mock: mock([recent(Array.from({ length: 30 }, (_, i) => ({ file_id: `doc${String(i).padStart(7, "0")}`, file_name: `Doc ${i}`, file_url: `https://docs.qq.com/doc/D${i}` }))), rule("manage.query_file_info", ok({ last_modify_time: 1700000000000 }))], [1, 30]),
     home: { ".qqdocs/usage.json": usageAt(40) },
     timeout: 300,
+    skip: { win32: LOCK_ON_WINDOWS },
   });
   add("search: a query of 20 000 characters", ["search", "长 query ".repeat(2500)], { mock: mock(searchHits([])) });
   add("usage: a count too large for a number", ["usage"], { home: { ".qqdocs/usage.json": '{"daily":{"@TODAY@":1e999},"monthly":{"@MONTH@":-1e-999}}' } });
@@ -1892,7 +1896,16 @@ const spec = {
 };
 const json = `${JSON.stringify(spec, null, 2)}\n`;
 const OUT_TTY = path.join(HERE, "parity-tty.json");
-const ttyJson = `${JSON.stringify({ ...spec, cases: ttyCases }, null, 2)}\n`;
+// On a terminal, one rule more: macOS's terminal driver can send the CR of a
+// line feed twice. Its ttyoutput() (xnu bsd/kern/tty.c) queues the "\r" of
+// ONLCR, and when the queue is then too full for the "\n" it returns without
+// it; ttwrite() writes that "\n" again later, CR and all. Seen on
+// darwin-arm64 in `tty x read: 50 000 characters of content`, which the
+// binary writes at once (CR CR LF in line 612 of what the terminal got). The
+// bytes the program wrote are compared exactly through pipes in
+// rs/parity.json.
+const ttySpec = { ...spec, normalize: [...spec.normalize, ["\\r\\r+\\n", "\r\n"]], cases: ttyCases };
+const ttyJson = `${JSON.stringify(ttySpec, null, 2)}\n`;
 
 /** Who answers the case: `back` everywhere, or `rust` and the systems where it goes back or is skipped. */
 function who(c) {

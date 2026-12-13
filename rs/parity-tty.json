@@ -7,6 +7,10 @@
     [
       "\"syncedAt\": \\d{13}\\b",
       "\"syncedAt\": <MS>"
+    ],
+    [
+      "\\r\\r+\\n",
+      "\r\n"
     ]
   ],
   "cases": [

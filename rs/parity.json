@@ -1267,6 +1267,9 @@
       "timeout": 300,
       "handback": {
         "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      },
+      "skip": {
+        "win32": "on Windows both sides are the JavaScript, whose lock on usage.json gives up after two seconds when thirty counts wait for it, and then loses some: 58 and 70 in one run (PR #9), 64 and 70 in another (688acb7)"
       }
     },
     {
@@ -20361,6 +20364,9 @@
       "timeout": 300,
       "handback": {
         "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      },
+      "skip": {
+        "win32": "on Windows both sides are the JavaScript, whose lock on usage.json gives up after two seconds when thirty counts wait for it, and then loses some: 58 and 70 in one run (PR #9), 64 and 70 in another (688acb7)"
       }
     },
     {
