@@ -1,3 +1,10 @@
+# [1.28.0](https://github.com/snomiao/qqdocs/compare/v1.27.1...v1.28.0) (2026-12-13)
+
+
+### Features
+
+* **rs:** answer natively on a terminal, in any named time zone and inside JavaScript projects ([#9](https://github.com/snomiao/qqdocs/issues/9)) ([ddb765a](https://github.com/snomiao/qqdocs/commit/ddb765a5f810dd9320917d123c7abd39ce637878))
+
 ## [1.27.1](https://github.com/snomiao/qqdocs/compare/v1.27.0...v1.27.1) (2026-12-11)
 
 
