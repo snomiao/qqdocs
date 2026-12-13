@@ -66,24 +66,26 @@ jobs:
       # what the generator writes and that every bun the cases start loads the
       # stand-in's seam, then runs the comparison and the check of which cases
       # the binary answered itself, in parts at once, beside the crate's own
-      # tests. On Windows the binary hands every command back, and the cases
-      # say so there; on macOS it takes the zone from TZ only. The repository
-      # has no lockfile, hence a plain `bun install`.
+      # tests; on Linux and macOS the cases once more on a terminal
+      # (rs/parity-tty.json), and those that leave TZ out once more in each
+      # of the zones below, the runner's own zone set to it in turn
+      # (QQDOCS_PARITY_SYSTEM_ZONES, CI only). On Windows the binary hands
+      # every command back, and the cases say so there. The repository has no
+      # lockfile, hence a plain `bun install`.
       parity-platforms: '["linux-x64", "darwin-arm64", "win32-x64"]'
       # A case takes about three times as long on Windows as on Linux.
       parity-timeout-minutes: 45
       parity: >-
         bun install
-        && node rs/parity/proof.mjs "$RUSTIFY_BIN_DIR/qqdocs" "$RUSTIFY_PARITY"
+        && QQDOCS_PARITY_SYSTEM_ZONES="Asia/Tokyo America/New_York Europe/London Asia/Kolkata Australia/Lord_Howe America/St_Johns Pacific/Pago_Pago Etc/GMT-14"
+        node rs/parity/proof.mjs "$RUSTIFY_BIN_DIR/qqdocs" "$RUSTIFY_PARITY"
       # Run once on every platform after installing. `usage` and `usage
       # calibrate` are ported and need neither a token nor the network: they
       # read and write ~/.qqdocs/usage.json. The binary answers them on Linux
-      # and macOS, outside a JavaScript project and in a zone fixed by its
-      # name (TZ is set here, as on macOS the binary reads the zone from TZ
-      # only), and hands them back on Windows. --help is yargs's, and `tools`
+      # and macOS, outside a JavaScript project, in the runner's own zone
+      # (TZ is not set: the zone /etc/localtime leads to, as bun reads it),
+      # and hands them back on Windows. --help is yargs's, and `tools`
       # without a token is the TypeScript's to report, on every platform.
-      smoke-env: |
-        TZ=UTC
       smoke-extra: |
         [handback] qqdoc --help => List live Tencent Docs MCP tools
         [native:linux,darwin] [handback:win32] qqdocs usage => API usage (Tencent Docs MCP):

@@ -9,10 +9,13 @@
 // 2. Every bun the cases start loads the stand-in's seam
 //    (rs/parity/with-mock.mjs --check), so that no case can reach the service.
 // 3. The cases, TypeScript against the binary. What the binary hands back
-//    reaches bin/qqdocs.ts of this checkout.
+//    reaches bin/qqdocs.ts of this checkout. Then the cases on a terminal
+//    (rs/parity-tty.json), on Linux and macOS: they take python3.
 // 4. Which cases the binary answered itself (--handback): exactly those the
 //    cases do not mark "handback" for this system.
-// 5. The crate's own tests (cargo test).
+// 5. The crate's own tests (cargo test), which compare the zone data of the
+//    binary with bun's for every zone, and what it takes of project files
+//    with what bun reports.
 //
 // 3 and 4 run in parts, every part at once and beside 5: QQDOCS_PARITY_PARTS
 // parts each (3 on Windows, where a case takes longest, 2 elsewhere), case 1,
@@ -20,6 +23,13 @@
 // own, and its output is printed whole when everything has ended. A node
 // script and not a shell script: a checkout on Windows may give a shell
 // script CR LF line ends, which bash does not read.
+//
+// 6. On CI only, on Linux and macOS, with QQDOCS_PARITY_SYSTEM_ZONES set to
+//    zone names: after all that, the machine is put into each of those zones
+//    in turn (sudo ln -sf …/zoneinfo/<zone> /etc/localtime), and the cases
+//    that leave TZ out run in it, 3 and 4 again. The machine's zone is put
+//    back at the end. Never on a machine of one's own: it changes the zone
+//    of the whole machine for a while.
 
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -49,7 +59,27 @@ for (const step of [["rs/parity.gen.mjs", "--check"], ["rs/parity/with-mock.mjs"
 }
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "qqdocs-proof-"));
+
+// In 3 the binary is given this checkout as its package. Something above the
+// checkout that the binary leaves to bun (a tsconfig.json that sets what bun
+// reads, an .env.local) makes it hand back every case, and 3 would compare
+// the TypeScript with itself. (Windows hands back in any case.)
+if (!isWindows) {
+  const home = fs.mkdtempSync(path.join(work, "home-"));
+  const probe = spawnSync(binary, ["usage"], {
+    cwd: home,
+    encoding: "utf8",
+    env: { ...process.env, HOME: home, TZ: "UTC", QQDOCS_PACKAGE_ROOT: repo, RUSTIFY_HANDBACK_TRACE: "1" },
+  });
+  if (!String(probe.stdout).startsWith("API usage") || String(probe.stderr).includes("handed back")) {
+    console.error(`the binary does not answer \`qqdocs usage\` with ${repo} as its package, so the comparison would be the TypeScript's with itself; is there a tsconfig.json, jsconfig.json or .env.local above the checkout?`);
+    fs.rmSync(work, { recursive: true, force: true });
+    process.exit(1);
+  }
+}
 const spec = JSON.parse(fs.readFileSync("rs/parity.json", "utf8"));
+// A terminal takes python3's pty module, which Windows does not have.
+const ttySpec = isWindows ? null : JSON.parse(fs.readFileSync("rs/parity-tty.json", "utf8"));
 // A word for the runner's --ts and --rs, which it splits at spaces.
 const word = (text) => (/\s/.test(text) ? `"${text}"` : text);
 const withMock = `node rs/parity/with-mock.mjs ${word(binary)}`;
@@ -76,27 +106,60 @@ function start(id, name, command, args) {
   });
 }
 
-const runs = [];
-for (let part = 0; part < parts; part++) {
-  const file = path.join(work, `part-${part + 1}.json`);
-  fs.writeFileSync(file, JSON.stringify({ ...spec, cases: spec.cases.filter((_, index) => index % parts === part) }));
-  const of = `${part + 1} of ${parts}`;
-  runs.push(
-    start(`compare-${part + 1}`, `the cases, TypeScript against the binary, part ${of}`, process.execPath, [
+/** The two runs of 3 and 4 for these cases. */
+function both(id, what, cases) {
+  const file = path.join(work, `${id}.json`);
+  fs.writeFileSync(file, JSON.stringify(cases));
+  return [
+    start(`compare-${id}`, `${what}, TypeScript against the binary`, process.execPath, [
       runner, "--cases", file,
       "--ts", "node rs/parity/with-mock.mjs bun bin/qqdocs.ts",
       "--rs", `env ${word(`QQDOCS_PACKAGE_ROOT=${repo}`)} ${withMock}`,
     ]),
-    start(`handback-${part + 1}`, `who answers each case, part ${of}`, process.execPath, [runner, "--cases", file, "--rs", withMock, "--handback", "QQDOCS_PACKAGE_ROOT=bin/qqdocs.ts"]),
-  );
+    start(`handback-${id}`, `${what}, who answers each`, process.execPath, [runner, "--cases", file, "--rs", withMock, "--handback", "QQDOCS_PACKAGE_ROOT=bin/qqdocs.ts"]),
+  ];
 }
-runs.push(start("cargo-test", "cargo test", "cargo", ["test", "--manifest-path", path.join("rs", "Cargo.toml")]));
+
+const runs = [];
+for (const [id, what, source] of [["part", "the cases", spec], ["tty", "the cases on a terminal", ttySpec]]) {
+  if (!source) continue;
+  for (let part = 0; part < parts; part++) {
+    runs.push(...both(`${id}-${part + 1}`, `${what}, part ${part + 1} of ${parts}`, { ...source, cases: source.cases.filter((_, index) => index % parts === part) }));
+  }
+}
+runs.push(start("cargo-test", "cargo test", "cargo", ["test", "--release", "--manifest-path", path.join("rs", "Cargo.toml")]));
 
 const ended = await Promise.all(runs);
+
+// 6: the machine's own zone.
+// (Windows has no /etc/localtime, and there the binary hands the zone back.)
+const systemZones = isWindows ? [] : (process.env.QQDOCS_PARITY_SYSTEM_ZONES || "").split(/\s+/).filter(Boolean);
+if (systemZones.length && process.env.GITHUB_ACTIONS !== "true") {
+  console.error("QQDOCS_PARITY_SYSTEM_ZONES is for CI only: it changes the zone of the whole machine");
+  process.exit(2);
+}
+if (systemZones.length) {
+  const localtime = "/etc/localtime";
+  const before = fs.readlinkSync(localtime);
+  const sudo = (...args) => spawnSync("sudo", args, { stdio: "inherit" }).status === 0;
+  const unset = { ...spec, cases: spec.cases.filter((c) => !("TZ" in c.env)) };
+  try {
+    for (const zone of systemZones) {
+      if (!/^[A-Za-z0-9_+-]+(\/[A-Za-z0-9_+-]+)*$/.test(zone) || !fs.existsSync(`/usr/share/zoneinfo/${zone}`) || !sudo("ln", "-sf", `/usr/share/zoneinfo/${zone}`, localtime)) {
+        ended.push({ name: `the machine in ${zone}`, code: "no such zone, or it could not be set", log: null });
+        continue;
+      }
+      const id = `zone-${zone.replace(/\//g, "-")}`;
+      ended.push(...(await Promise.all(both(id, `the cases without TZ, the machine in ${zone} (${fs.realpathSync(localtime)})`, unset))));
+    }
+  } finally {
+    sudo("ln", "-sf", before, localtime);
+  }
+}
 const grouped = process.env.GITHUB_ACTIONS === "true";
 for (const { name, code, log } of ended) {
   console.log(grouped ? `::group::${name}: exit ${code}` : `── ${name}: exit ${code}`);
-  process.stdout.write(fs.readFileSync(log));
+  if (log) process.stdout.write(fs.readFileSync(log));
   if (grouped) console.log("::endgroup::");
 }
 fs.rmSync(work, { recursive: true, force: true, maxRetries: 3 });

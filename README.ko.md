@@ -26,7 +26,7 @@ bun add -g qqdocs     # `qqdocs` CLI로 설치
 - `qqdocs`(표준 이름)
 - `qqdoc`(오타 허용 별칭)
 
-둘 다 네이티브 바이너리입니다. 설치할 때 Linux, macOS, Windows(x64 또는 arm64)에 맞는 빌드가 선택됩니다. Bun의 출력이 달라질 수 없는 환경에서는 읽기 전용 명령(`tools`, `ls`, `search`, `read`, `info`, `usage`, `perm get`, `space list`, `space ls`, `canvas read`, `canvas find`, `sync`)에 바이너리가 직접 응답합니다. 조건은 다음과 같습니다. 터미널이 연결되어 있지 않을 것, 시간대가 UTC일 것(macOS에서는 `TZ=UTC`로 지정), 현재 디렉터리와 상위 디렉터리에 `package.json`, `tsconfig.json`, `jsconfig.json`이 없을 것, Windows가 아닐 것. 즉 스크립트, CI 작업, 컨테이너입니다. 그 밖의 경우와 쓰기 명령은 이전과 같이 TypeScript를 실행하므로 Bun이 계속 필요합니다.
+둘 다 네이티브 바이너리입니다. 설치할 때 Linux, macOS, Windows(x64 또는 arm64)에 맞는 빌드가 선택됩니다. Linux와 macOS에서는 읽기 전용 명령(`tools`, `ls`, `search`, `read`, `info`, `usage`, `perm get`, `space list`, `space ls`, `canvas read`, `canvas find`, `sync`)에 바이너리가 직접 응답하며, Bun과 정확히 같은 내용을 출력합니다. 터미널에서(링크, 색상, 스스로 다시 그려지는 `ls` 목록)든 아니든, `TZ`로 지정한 시간대든 시스템 시간대든, 그리고 현재 디렉터리나 상위 디렉터리의 `package.json`, `tsconfig.json`, `jsconfig.json`을 Bun이 경고 없이 읽는 디렉터리에서도 마찬가지입니다. 확실하지 않은 경우(Bun이 경고하는 프로젝트 파일, 다른 방식으로 지정된 시간대, Bun의 데이터와 규칙이 다른 시간대에서 자정 전후 한 시간), Windows, 그리고 쓰기 명령은 이전과 같이 TypeScript를 실행하므로 Bun이 계속 필요합니다.
 
 ## 인증
 

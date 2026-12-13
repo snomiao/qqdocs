@@ -249,29 +249,52 @@ fn percent(ratio: f64) -> String {
     format!("{}%", json::number_to_string(json::js_round(ratio * 100.0)))
 }
 
-/// `formatUsageLines()` where standard output is not a terminal (no colours).
+/// `usageColor(pct)`: green, yellow from 80%, red from 95%, on a terminal.
+fn colour(ratio: f64) -> &'static str {
+    if !crate::env::stdout_is_terminal() {
+        ""
+    } else if ratio >= 0.95 {
+        "\x1b[31m"
+    } else if ratio >= 0.80 {
+        "\x1b[33m"
+    } else {
+        "\x1b[32m"
+    }
+}
+
+/// `formatUsageLines()`
 pub fn lines(usage: &Usage, limits: &Limits) -> Res<[String; 2]> {
     let day = usage.today();
     let month = usage.this_month();
     let n = json::number_to_string;
+    // `RESET`
+    let reset = if crate::env::stdout_is_terminal() { "\x1b[0m" } else { "" };
     Ok([
         format!(
-            "  Today  {}  {}/{}  {}  ({} tier)",
+            "  Today  {}{}  {}/{}  {}{reset}  ({} tier)",
+            colour(day / limits.daily),
             progress_bar(day, limits.daily)?,
             n(day),
             n(limits.daily),
             percent(day / limits.daily),
             limits.name
         ),
-        format!("  Month  {}  {}/{}  {}", progress_bar(month, limits.monthly)?, n(month), n(limits.monthly), percent(month / limits.monthly)),
+        format!(
+            "  Month  {}{}  {}/{}  {}{reset}",
+            colour(month / limits.monthly),
+            progress_bar(month, limits.monthly)?,
+            n(month),
+            n(limits.monthly),
+            percent(month / limits.monthly)
+        ),
     ])
 }
 
-/// `printUsageWarningIfNeeded(config.tier)` where standard error is not a
-/// terminal: what it writes there, if anything.
+/// `printUsageWarningIfNeeded(config.tier)`: what it writes to standard
+/// error, if anything.
 ///
 /// As in the TypeScript, the colour is switched on whether or not there is a
-/// terminal, and only the switching off is left out without one.
+/// terminal, and switched off only where standard error is one.
 pub fn warning(env: &Env) -> String {
     let Loaded::Usable(usage) = load(&path(env)) else { return String::new() };
     let tier = env.tier.as_deref().or(usage.inferred_tier()).unwrap_or("free");
@@ -283,8 +306,9 @@ pub fn warning(env: &Env) -> String {
         return String::new();
     }
     let colour = if ratio >= 0.95 { "\x1b[31m" } else { "\x1b[33m" };
+    let reset = if crate::env::stderr_is_terminal() { "\x1b[0m" } else { "" };
     let mut text = format!(
-        "\n{colour}⚠ API quota: {}/{} calls today ({})\n",
+        "\n{colour}⚠ API quota: {}/{} calls today ({}){reset}\n",
         json::number_to_string(used),
         json::number_to_string(limits.daily),
         percent(ratio)
@@ -308,6 +332,7 @@ mod tests {
 
     #[test]
     fn increments_prune_and_infer() {
+        crate::env::keep_days_in_utc();
         let today = today_key();
         let month = month_key(&today);
         let mut u = usage(&format!(

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Writes rs/parity.json, the parity cases for qqdocs (Rust against TypeScript).
+// Writes rs/parity.json, the parity cases for qqdocs (Rust against TypeScript),
+// and rs/parity-tty.json, the cases on a terminal.
 //
-//   node rs/parity.gen.mjs           # rewrite rs/parity.json
-//   node rs/parity.gen.mjs --check   # fail if rs/parity.json is not what this writes
+//   node rs/parity.gen.mjs           # rewrite rs/parity.json and rs/parity-tty.json
+//   node rs/parity.gen.mjs --check   # fail if either is not what this writes
 //   node rs/parity.gen.mjs --list    # print the case names
 //
 // Then, from the repository root (after `bun install` and a release build):
@@ -54,12 +55,18 @@
 // between two spellings, the project files bun reads, and the zone data);
 // they are kept as they were, with those the binary now hands back marked.
 //
-// Every case sets TZ=UTC unless it is about the zone. One case leaves TZ out
-// and expects the binary to answer on Linux: that holds on a machine whose own
-// zone is UTC, as the Linux machines of CI are (/etc/localtime links to
-// Etc/UTC). On a Linux machine in another zone the binary hands that case
-// back, and the hand-back check says so. On macOS the binary takes the zone
-// from TZ only, so there that case goes back on every machine.
+// Every case sets TZ=UTC unless it is about the zone. The cases that leave TZ
+// out are about the machine's own zone: the binary answers them wherever
+// /etc/localtime leads to a zone by its name (on a Mac, with time zone data
+// of an edition compared), and goes back on a machine whose zone is in one of
+// the stretches src/zone.rs lists, around midnight. rs/parity/proof.mjs runs
+// them again in other zones of the machine, on CI.
+//
+// rs/parity-tty.json holds every case the binary answers somewhere, again
+// with stdout and stderr on a terminal ("tty"), where the TypeScript prints
+// links and colours and `ls` redraws its list, and the cases about that list.
+// A terminal takes python3; Windows, where the binary hands a terminal back,
+// skips them.
 //
 // No case runs `open`: it starts the default browser.
 
@@ -122,7 +129,11 @@ const mock = (rules, batches) => ({ rules: [].concat(rules), ...(batches ? { bat
 
 const cases = [];
 
+/** Every case as it was made, for the same case on a terminal. */
+const sources = [];
+
 function make(name, args, o) {
+  if (!o.tty) sources.push({ name, args, o });
   const env = { TZ: "UTC", TENCENT_DOCS_TOKEN: TOKEN, QQDOCS_PARITY_MOCK: JSON.stringify(o.mock ?? {}), ...(o.env || {}) };
   // null: the variable is not set at all.
   for (const key of Object.keys(env)) if (env[key] === null) delete env[key];
@@ -140,9 +151,11 @@ function make(name, args, o) {
   const handback = typeof o.handback === "string" ? o.handback : { ...(o.handback || {}), win32: WINDOWS };
   const skip = { ...(o.skip || {}) };
   if (setup.some((line) => /(^|[;&|] *)ln -s /.test(line))) skip.win32 = SYMLINK;
+  if (o.tty) skip.win32 = TERMINAL;
   return {
     name,
     args,
+    ...(o.tty ? { tty: o.tty } : {}),
     env,
     ...(o.files ? { files: o.files } : {}),
     setup,
@@ -161,13 +174,17 @@ const YARGS = "yargs answers this";
 const NOT_PORTED = "not ported: stays in the JavaScript";
 const REPORTED = "the TypeScript reports this error in bun's words";
 const HELP = "yargs prints the command's help when the last word is help; the word anywhere on the line is left to it";
-const PROJECT = "bun reads package.json, tsconfig.json and jsconfig.json of the current directory and of those above it, and reports on them";
-const ZONE = "the local day comes from the zone data inside bun; only zones fixed by their name (UTC, Etc/GMT±N) are worked out here";
+const PROJECT = "bun reads package.json, tsconfig.json and jsconfig.json of the current directory and of those above it, and reports on this one";
+const PROJECT_UNREAD = "a project file the binary does not read as bun does (a link to nowhere, a directory, an extends that is not there)";
+const ZONE = "the local day comes from the zone data inside bun; a zone is taken here by its exact name only, as TZ or as /etc/localtime leads to it";
+const COLOURED = "bun colours what console.log prints of undefined, on a terminal and under FORCE_COLOR";
 const NOT_REPRODUCED = "a failure that is the runtime's to judge (no connection, a redirect, a date to wait for)";
 // Per system (the runner's "Platforms"): what goes back only there, or is not run there.
-const WINDOWS = "on Windows the binary hands every command back: it cannot tell there that the zone is UTC, and bun reads Windows' zones by rules of its own";
-const MAC_ZONE = "on macOS the binary takes the zone from TZ only: reading the system's zone there has not been compared with bun on a Mac set to UTC";
+const WINDOWS = "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared";
+const TERMINAL = "a terminal is opened with python3's pty module, which Windows does not have; there the binary hands a terminal back";
 const SYMLINK = "Git Bash's ln -s copies the file it is given and cannot make a link to nowhere";
+const LOCK_ON_WINDOWS =
+  "on Windows both sides are the JavaScript, whose lock on usage.json gives up after two seconds when thirty counts wait for it, and then loses some: 58 and 70 in one run (PR #9), 64 and 70 in another (688acb7)";
 
 // Sample data.
 const planA = { file_id: "dFzLAbBjFuBr", file_name: "Plan A", file_url: "https://docs.qq.com/doc/DZEZ6TEFiQmpGdUJy" };
@@ -318,6 +335,7 @@ add("ls: --dates on thirty documents when one call fails: thirty-one requests, t
   home: { ".qqdocs/usage.json": usageAt(40) },
   after: ['wc -l < "$TMPDIR/mcp.log"'],
   timeout: 300,
+  skip: { win32: LOCK_ON_WINDOWS },
 });
 add("ls: --dates when every call fails", ["ls", "--dates"], {
   mock: mock([recent([planA, budget]), rule("manage.query_file_info", rpcError("rate limited", { data: { message: "slow down" } }))], [1, 2]),
@@ -832,6 +850,8 @@ add("canvas find: each block with its id, a blank line between", ["canvas", "fin
 });
 add("canvas find: one block", ["canvas", "find", ID, "two words"], { mock: mock(blocks({ blocks: [{ id: "only", content: "x" }] })) });
 add("canvas find: a block without content or id", ["canvas", "find", ID, "x"], { mock: mock(blocks({ blocks: [{}] })) });
+late("canvas find: a block without content, under FORCE_COLOR", ["canvas", "find", ID, "x"], COLOURED, { mock: mock(blocks({ blocks: [{ id: "a" }] })), env: { FORCE_COLOR: "1" } });
+add("canvas find: a block with content, under FORCE_COLOR", ["canvas", "find", ID, "x"], { mock: mock(blocks({ blocks: [{ id: "a", content: "text" }] })), env: { FORCE_COLOR: "1" } });
 add("canvas find: nothing matches", ["canvas", "find", ID, "x"], { mock: mock(blocks({ blocks: [] })) });
 add("canvas find: an answer without blocks", ["canvas", "find", ID, "x"], { mock: mock(blocks({})) });
 add("canvas find: by address", ["canvas", "find", "https://docs.qq.com/aio/DZEZ6TEFiQmpGdUJy", "x"], { mock: mock(blocks({ blocks: [] })) });
@@ -953,11 +973,11 @@ add("usage: .qqdocs.config.yaml in the current directory comes before the home d
 });
 add("usage: a counter file that is not JSON counts as empty", ["usage"], { home: { ".qqdocs/usage.json": "{{{" } });
 add("usage: counts that are fractions", ["usage"], { home: { ".qqdocs/usage.json": '{"daily":{"@TODAY@":12.5},"monthly":{"@MONTH@":0.4}}' } });
-back("usage: the day starts in the local zone, far east", ["usage"], ZONE, { env: { TZ: "Pacific/Kiritimati" }, home: { ".qqdocs/usage.json": usageAt(41) } });
-back("usage: the day starts in the local zone, far west", ["usage"], ZONE, { env: { TZ: "Pacific/Pago_Pago" }, home: { ".qqdocs/usage.json": usageAt(42) } });
-back("usage: the day starts in the local zone, Tokyo", ["usage"], ZONE, { env: { TZ: "Asia/Tokyo" }, home: { ".qqdocs/usage.json": usageAt(43) } });
-// Answered by the binary on Linux where the machine's own zone is UTC (see the top).
-add("usage: the system's zone when TZ is not set", ["usage"], { env: { TZ: null }, handback: { darwin: MAC_ZONE }, home: { ".qqdocs/usage.json": usageAt(44) } });
+add("usage: the day starts in the local zone, far east", ["usage"], { env: { TZ: "Pacific/Kiritimati" }, home: { ".qqdocs/usage.json": usageAt(41) } });
+add("usage: the day starts in the local zone, far west", ["usage"], { env: { TZ: "Pacific/Pago_Pago" }, home: { ".qqdocs/usage.json": usageAt(42) } });
+add("usage: the day starts in the local zone, Tokyo", ["usage"], { env: { TZ: "Asia/Tokyo" }, home: { ".qqdocs/usage.json": usageAt(43) } });
+// The machine's own zone (see the top).
+add("usage: the system's zone when TZ is not set", ["usage"], { env: { TZ: null }, home: { ".qqdocs/usage.json": usageAt(44) } });
 back("usage: a negative count", ["usage"], "the progress bar throws in the TypeScript", { home: { ".qqdocs/usage.json": usageAt(-5) } });
 back("usage: a counter file of another shape", ["usage"], "the TypeScript's arithmetic on a file of another shape is not reproduced", { home: { ".qqdocs/usage.json": '{"daily":[]}' } });
 back("usage: TZ in POSIX notation", ["usage"], ZONE, { env: { TZ: "JST-9" }, home: { ".qqdocs/usage.json": usageAt(5) } });
@@ -1140,28 +1160,48 @@ add("help: with blanks around it, it is a query", ["search", " help "], { mock: 
 // ── project files ────────────────────────────────────────────────────────────
 // bun reads package.json, tsconfig.json and jsconfig.json of the current
 // directory and of every directory above it before the program starts, and
-// writes to standard error what it finds wrong with them. A directory inside
-// a project is handed back, whatever the files hold.
+// writes to standard error what it finds wrong with them. The binary answers
+// in a directory whose project files bun passes over in silence, which
+// src/project.rs tells as bun does (and checks against bun, on 4000 files it
+// makes up), and leaves the rest to bun. (Above the program a tsconfig.json
+// can also change what it imports; that is tested in rs/tests/handback.rs,
+// as no case writes above the checkout.)
 
 const lsOnce = mock(recent([planA]));
-back("project: an ordinary package.json in the current directory", ["ls"], PROJECT, {
+add("project: an ordinary package.json in the current directory", ["ls"], {
   mock: lsOnce,
   files: { "package.json": '{\n  "name": "some-project",\n  "version": "1.0.0",\n  "type": "module",\n  "scripts": { "test": "bun test" },\n  "dependencies": { "yargs": "^18.0.0" }\n}\n' },
 });
-back("project: an ordinary package.json in the directory above", ["usage"], PROJECT, { setup: ['printf \'{"name":"above"}\' > ../package.json'] });
-back("project: a tsconfig.json as `tsc --init` writes it, with comments", ["ls"], PROJECT, {
+add("project: an ordinary package.json in the directory above", ["usage"], { setup: ['printf \'{"name":"above"}\' > ../package.json'] });
+add("project: a tsconfig.json as `tsc --init` writes it, with comments", ["ls"], {
   mock: lsOnce,
   files: { "tsconfig.json": '{\n  // Visit https://aka.ms/tsconfig to read more about this file\n  "compilerOptions": {\n    "target": "es2022", /* comment */\n    "strict": true,\n  }\n}\n' },
 });
-back("project: a tsconfig.json in the directory above", ["usage"], PROJECT, { setup: ["printf '{}' > ../tsconfig.json"] });
+add("project: a tsconfig.json in the directory above", ["usage"], { setup: ["printf '{}' > ../tsconfig.json"] });
 back("project: a jsconfig.json in the directory above that does not parse", ["usage"], PROJECT, { setup: ["printf 'nope' > ../jsconfig.json"] });
-back("project: a tsconfig.json of no bytes", ["usage"], PROJECT, { files: { "tsconfig.json": "" } });
+add("project: a tsconfig.json of no bytes", ["usage"], { files: { "tsconfig.json": "" } });
 back("project: a package.json with a type bun does not know", ["usage"], PROJECT, { files: { "package.json": '{"type":"weird"}' } });
 back("project: a package.json with a key twice", ["usage"], PROJECT, { files: { "package.json": '{"name":"a","name":"b"}' } });
 back("project: a package.json with exports bun warns about", ["ls"], PROJECT, { mock: lsOnce, files: { "package.json": '{"exports":{"x":"y","./z":"w"}}' } });
 back("project: a tsconfig.json that extends a file that does not parse", ["usage"], PROJECT, { files: { "tsconfig.json": '{"extends":"./base.json"}', "base.json": "{ bad" } });
-back("project: package.json is a link to nowhere", ["usage"], PROJECT, { setup: ["ln -s /nonexistent/package.json package.json"] });
-back("project: package.json is a directory", ["usage"], PROJECT, { setup: ["mkdir package.json"] });
+back("project: package.json is a link to nowhere", ["usage"], PROJECT_UNREAD, { setup: ["ln -s /nonexistent/package.json package.json"] });
+back("project: package.json is a directory", ["usage"], PROJECT_UNREAD, { setup: ["mkdir package.json"] });
+add("project: a package.json of a workspace, with comments and a trailing comma", ["ls"], {
+  mock: lsOnce,
+  files: { "package.json": '// the workspace\n{\n  "name": "ws", "private": true, "type": "module",\n  "workspaces": ["packages/*"],\n  "browser": {"./a.js": "./b.js", "fs": false},\n  "exports": {".": {"import": "./i.js", "require": "./r.cjs"}, "./x": "./x.js"},\n  "imports": {"#a": "./a.js"},\n  "sideEffects": false, /* c */\n}\n' },
+});
+add("project: a package.json above of type commonjs, and a jsconfig.json", ["usage"], { setup: ['printf \'{"name":"top","type":"commonjs"}\' > ../package.json', "printf '{\\n}' > ../jsconfig.json"] });
+add("project: a tsconfig.json that extends one beside it", ["usage"], { files: { "tsconfig.json": '{"extends": "./base.json", "compilerOptions": {"strict": true}}', "base.json": '{"compilerOptions": {"target": "es2022", "jsx": "react-jsx"}}' } });
+add("project: a jsconfig.json with paths and baseUrl", ["usage"], { files: { "jsconfig.json": '{"compilerOptions": {"baseUrl": ".", "paths": {"@/*": ["./src/*"]}}}' } });
+add("project: all three in the current directory", ["tools"], {
+  mock: tools(toolList),
+  files: { "package.json": '{"name":"p","version":"1.0.0"}', "tsconfig.json": '{"compilerOptions":{"strict":true}}', "jsconfig.json": "{}" },
+});
+back("project: a tsconfig.json with paths of two stars", ["usage"], PROJECT, { files: { "tsconfig.json": '{"compilerOptions": {"baseUrl": ".", "paths": {"a/*/b/*": ["./x/*"]}}}' } });
+back("project: a tsconfig.json whose paths are not a list", ["usage"], PROJECT, { files: { "tsconfig.json": '{"compilerOptions": {"paths": {"a": "./x"}}}' } });
+back("project: a package.json whose type is cjs", ["usage"], PROJECT, { files: { "package.json": '{"type":"cjs"}' } });
+back("project: a tsconfig.json with a key twice, in the directory above", ["usage"], PROJECT, { setup: ['printf \'{"compilerOptions":{},"compilerOptions":{}}\' > ../tsconfig.json'] });
+back("project: a tsconfig.json that extends a file that is not there", ["usage"], PROJECT_UNREAD, { files: { "tsconfig.json": '{"extends":"./missing.json"}' } });
 add("project: files of other names are not read", ["ls"], {
   mock: lsOnce,
   files: { "package.json5": "{ bad", "package-lock.json": "{ bad", "bun.lock": "{ bad", "tsconfig.base.json": "{ bad", ".npmrc": "{ bad", "deno.json": "{ bad", "sub/package.json": "{ bad", "node_modules/x/package.json": "{ bad" },
@@ -1169,10 +1209,13 @@ add("project: files of other names are not read", ["ls"], {
 
 // ── the zone ─────────────────────────────────────────────────────────────────
 // The call counter is kept per local day. bun takes the local day from the
-// zone data built into it, which is not the data in /usr/share/zoneinfo (for
-// America/Vancouver, bun 1.4.0 and tzdata 2026b are an hour apart). The
-// binary works the day out only for zones that are a fixed number of hours
-// from UTC by their name; a machine in any other zone is handed back.
+// zone data built into it (ICU's), which is not the data in
+// /usr/share/zoneinfo. The binary has data of its own (tzdb 2026f), compared
+// with bun's for every zone and every hour by src/zone.rs, which lists the
+// stretches where the two differ (America/Vancouver from November 2026, for
+// one) and leaves the day to bun there when it falls differently. A zone
+// named in any other way than its exact name is left to bun as well. No case
+// here is in such a stretch, which would make it go back at some hours only.
 
 add("zone: Etc/GMT-14, where the day starts first", ["usage"], { env: { TZ: "Etc/GMT-14" }, home: { ".qqdocs/usage.json": usageAt(41) } });
 add("zone: Etc/GMT+12, where the day starts last", ["usage"], { env: { TZ: "Etc/GMT+12" }, home: { ".qqdocs/usage.json": usageAt(42) } });
@@ -1183,14 +1226,21 @@ for (let hours = 1; hours <= 14; hours++) {
   add(`zone: Etc/GMT-${hours}, the day of a calibration`, ["usage", "calibrate", "--today", String(hours)], { env: { TZ: `Etc/GMT-${hours}` } });
   if (hours <= 12) add(`zone: Etc/GMT+${hours}, the day of a calibration`, ["usage", "calibrate", "--today", String(hours)], { env: { TZ: `Etc/GMT+${hours}` } });
 }
-for (const zone of ["Asia/Shanghai", "America/Vancouver", "America/New_York", "Europe/Berlin", "Asia/Kathmandu"]) {
-  back(`zone: ${zone}, usage`, ["usage"], ZONE, { env: { TZ: zone }, home: { ".qqdocs/usage.json": usageAt(7) } });
+for (const zone of ["Asia/Shanghai", "America/Los_Angeles", "America/New_York", "Europe/Berlin", "Asia/Kathmandu", "Australia/Lord_Howe", "Pacific/Chatham", "America/Sao_Paulo", "Africa/Cairo", "US/Pacific", "Asia/Calcutta"]) {
+  add(`zone: ${zone}, usage`, ["usage"], { env: { TZ: zone }, home: { ".qqdocs/usage.json": usageAt(7) } });
 }
-back("zone: America/Vancouver, a call", ["ls"], ZONE, { mock: lsOnce, env: { TZ: "America/Vancouver" }, home: { ".qqdocs/usage.json": usageAt(7) } });
-back("zone: Asia/Shanghai, tools", ["tools"], ZONE, { mock: tools(toolList), env: { TZ: "Asia/Shanghai" } });
-for (const zone of ["Etc/GMT", "Etc/GMT+0", "Etc/GMT-0", "Etc/GMT0", "Etc/GMT+13", "Etc/GMT-15", "Etc/GMT+01", "GMT", "UCT", "Etc/Universal", "Zulu", "utc", "UTC0", "UTC+8", "+08:00", " UTC", ""]) {
+add("zone: America/Los_Angeles, a call counted on the local day", ["ls"], { mock: lsOnce, env: { TZ: "America/Los_Angeles" }, home: { ".qqdocs/usage.json": usageAt(7) } });
+add("zone: Asia/Shanghai, tools", ["tools"], { mock: tools(toolList), env: { TZ: "Asia/Shanghai" } });
+add("zone: Asia/Tokyo, read counts both calls on the local day and warns", ["read", ID], { mock: readMock(), env: { TZ: "Asia/Tokyo" }, home: { ".qqdocs/usage.json": usageAt(79) } });
+for (const zone of ["Etc/GMT", "Etc/GMT+0", "Etc/GMT-0", "Etc/GMT0", "GMT", "UCT", "Etc/Universal", "Zulu"]) {
+  add(`zone: TZ=${JSON.stringify(zone)}, another name of UTC`, ["usage", "calibrate", "--today", "2"], { env: { TZ: zone } });
+}
+for (const zone of ["Etc/GMT+13", "Etc/GMT-15", "Etc/GMT+01", "utc", "UTC0", "UTC+8", "+08:00", " UTC", ""]) {
   back(`zone: TZ=${JSON.stringify(zone)} is not one of the names taken`, ["usage", "calibrate", "--today", "2"], ZONE, { env: { TZ: zone } });
 }
+// The machine's own zone, with TZ not set (see the top).
+add("zone: the system's zone, a call counted and warned about", ["ls"], { mock: lsOnce, env: { TZ: null }, home: { ".qqdocs/usage.json": usageAt(79) } });
+add("zone: the system's zone, the day of a calibration", ["usage", "calibrate", "--today", "3"], { env: { TZ: null } });
 
 // ── the cases of the verification ────────────────────────────────────────────
 {
@@ -1646,7 +1696,7 @@ for (const zone of ["Etc/GMT", "Etc/GMT+0", "Etc/GMT-0", "Etc/GMT0", "Etc/GMT+13
     add(`machine: TZ=${zone}`, ["usage", "calibrate", "--today", "1"], { env: { TZ: zone } });
   }
   for (const zone of ["America/Argentina/Buenos_Aires", "Europe/London", "Asia/Kolkata", "Pacific/Chatham", "Antarctica/Troll", "America/St_Johns", "Australia/Lord_Howe"]) {
-    back(`machine: TZ=${zone}`, ["usage", "calibrate", "--today", "1"], ZONE, { env: { TZ: zone } });
+    add(`machine: TZ=${zone}`, ["usage", "calibrate", "--today", "1"], { env: { TZ: zone } });
   }
   // Names that are no zone file under /usr/share/zoneinfo on Linux.
   for (const zone of ["Etc/Unknown", "America/Argentina", "asia/tokyo", "Asia/Tokyo/", "/usr/share/zoneinfo/Asia/Tokyo", "../zoneinfo/Asia/Tokyo"]) {
@@ -1691,12 +1741,12 @@ for (const zone of ["Etc/GMT", "Etc/GMT+0", "Etc/GMT-0", "Etc/GMT0", "Etc/GMT+13
   // bun reads package.json, tsconfig.json and jsconfig.json of the current directory and of
   // every directory above it, and reports one it cannot parse on standard error.
   back("project: a package.json that does not parse, in the current directory", ["usage"], PROJECT, { files: { "package.json": "{ this is not json" } });
-  back("project: a package.json of no bytes in the current directory is passed over", ["ls"], PROJECT, { mock: mock(recent([planA])), files: { "package.json": "" } });
+  add("project: a package.json of no bytes in the current directory is passed over", ["ls"], { mock: mock(recent([planA])), files: { "package.json": "" } });
   back("project: a package.json that is one line end, in the current directory", ["ls"], PROJECT, { mock: mock(recent([planA])), files: { "package.json": "\n" } });
   back("project: a tsconfig.json that does not parse, in the current directory", ["usage"], PROJECT, { files: { "tsconfig.json": "{ nor this" } });
   back("project: a jsconfig.json that does not parse, in the current directory", ["usage"], PROJECT, { files: { "jsconfig.json": "nope" } });
   back("project: a package.json that does not parse, in the directory above", ["usage"], PROJECT, { setup: ["printf '{ bad' > ../package.json"] });
-  back("project: a package.json and a tsconfig.json that parse, with comments, paths and a trailing comma", ["ls"], PROJECT, {
+  add("project: a package.json and a tsconfig.json that parse, with comments, paths and a trailing comma", ["ls"], {
     mock: mock(recent([planA])),
     files: { "package.json": '{"name":"elsewhere","version":"9.9.9","type":"commonjs","imports":{"#x":"./x.js"},}', "tsconfig.json": '{\n // c\n "compilerOptions": {"baseUrl": ".", "paths": {"yargs": ["./nope.ts"], "yaml": ["./nope.ts"]}, "jsx": "react"},\n}\n' },
   });
@@ -1706,6 +1756,7 @@ for (const zone of ["Etc/GMT", "Etc/GMT+0", "Etc/GMT-0", "Etc/GMT0", "Etc/GMT+13
     mock: mock([recent(Array.from({ length: 30 }, (_, i) => ({ file_id: `doc${String(i).padStart(7, "0")}`, file_name: `Doc ${i}`, file_url: `https://docs.qq.com/doc/D${i}` }))), rule("manage.query_file_info", ok({ last_modify_time: 1700000000000 }))], [1, 30]),
     home: { ".qqdocs/usage.json": usageAt(40) },
     timeout: 300,
+    skip: { win32: LOCK_ON_WINDOWS },
   });
   add("search: a query of 20 000 characters", ["search", "长 query ".repeat(2500)], { mock: mock(searchHits([])) });
   add("usage: a count too large for a number", ["usage"], { home: { ".qqdocs/usage.json": '{"daily":{"@TODAY@":1e999},"monthly":{"@MONTH@":-1e-999}}' } });
@@ -1723,6 +1774,115 @@ for (const zone of ["Etc/GMT", "Etc/GMT+0", "Etc/GMT-0", "Etc/GMT0", "Etc/GMT+13
 
 }
 
+// ── on a terminal ────────────────────────────────────────────────────────────
+// rs/parity-tty.json: every case above that the binary answers somewhere,
+// again with stdout and stderr on one terminal, and then what only a
+// terminal shows. On a terminal the TypeScript prints links as OSC 8
+// escapes, dims the kind of a document, colours the usage bars and ends the
+// quota warning's colour; `ls` shows the documents of the last sync
+// (~/.qqdocs/cache.json) at once, dimmed when they are over five minutes old,
+// asks the service unless they are not, and writes the new list over them.
+
+const ttyCases = [];
+const TTY = "stdout,stderr";
+// What goes back on a terminal although it is answered without one.
+const backOnATerminal = new Map(
+  ["canvas find: a block without content or id", "x canvas find: ids that are not text, content with format marks, a query named find"].map((name) => [name, { handback: COLOURED, late: true }]),
+);
+// A time the stand-in makes up when it answers ("@now…") is kept in
+// cache.json on a terminal, a different one in each run.
+const MADE_UP_TIMES = [
+  ['"mtime": "\\d{13}"', '"mtime": "<MS>"'],
+  ['"mtime": \\d{13}\\b', '"mtime": <MS>'],
+];
+for (const { name, args, o } of sources) {
+  if (typeof o.handback === "string") continue;
+  const normalize = JSON.stringify(o.mock ?? {}).includes("@now") ? { normalize: [...(o.normalize || []), ...MADE_UP_TIMES] } : {};
+  ttyCases.push(make(`tty ${name}`, args, { ...o, tty: TTY, ...normalize, ...(backOnATerminal.get(name) || {}) }));
+}
+{
+  const add = (name, args, o = {}) => ttyCases.push(make(`terminal ${name}`, args, { tty: TTY, ...o }));
+  const back = (name, args, why, o = {}) => ttyCases.push(make(`terminal ${name}`, args, { tty: TTY, ...o, handback: why }));
+  const late = (name, args, why, o = {}) => ttyCases.push(make(`terminal ${name}`, args, { tty: TTY, ...o, handback: why, late: true }));
+  /** ~/.qqdocs/cache.json as `qqdocs sync` and `ls` write it, synced this many milliseconds ago. */
+  const synced = (ago, entries) => ({ ".qqdocs/cache.json": `{\n  "syncedAt": @MS-${ago}@,\n  "entries": ${JSON.stringify(entries, null, 2)}\n}` });
+  const kept = [
+    { file_id: planA.file_id, title: "Plan A (as it was)", url: planA.file_url, mtime: 1700000000000, owner: "某人" },
+    { file_id: budget.file_id, title: budget.file_name, url: budget.file_url },
+    { file_id: "gone00000001", title: "Gone since", url: "https://docs.qq.com/slide/DGone" },
+  ];
+  const FIVE_MINUTES = 300000;
+  const CRASH = "the TypeScript fails on it, in bun's words";
+  const lsTwo = mock(recent([planA, budget]));
+
+  add("ls: no sync yet: fetching, then the list written over it, and kept", ["ls"], { mock: lsTwo });
+  add("ls: a sync a second ago is shown as it is, and nothing is asked", ["ls"], { mock: mock([]), home: synced(1000, kept) });
+  add("ls: a sync four minutes ago is still fresh", ["ls"], { mock: mock([]), home: synced(FIVE_MINUTES - 60000, kept) });
+  add("ls: a sync ten minutes ago is dimmed, then the list is written over it", ["ls"], { mock: mock(recent([planA])), home: synced(600000, kept) });
+  add("ls: a sync from the future is fresh", ["ls"], { mock: mock([]), home: { ".qqdocs/cache.json": `{"syncedAt":99999999999999,"entries":${JSON.stringify(kept)}}` } });
+  add("ls: a sync of the old kind, a bare list", ["ls"], { mock: lsTwo, home: { ".qqdocs/cache.json": JSON.stringify(kept.slice(0, 2)) } });
+  add("ls: a cache that is not JSON", ["ls"], { mock: lsTwo, home: { ".qqdocs/cache.json": "{ nope" } });
+  add("ls: an empty cache file", ["ls"], { mock: lsTwo, home: { ".qqdocs/cache.json": "" } });
+  add("ls: cached entries of other shapes", ["ls"], {
+    mock: mock([]),
+    home: synced(1000, [{ url: "https://docs.qq.com/pdf/x" }, { title: 5, url: "u", mtime: "1600000000000", owner: 7 }, { title: null, url: "", mtime: 0, owner: "" }, { title: "前", url: "https://docs.qq.com/mind/m", mtime: -1, extra: [1] }]),
+  });
+  add("ls: a cached entry with a time a minute old", ["ls"], {
+    mock: mock([]),
+    home: { ".qqdocs/cache.json": '{"syncedAt": @MS-1000@, "entries": [{"title": "t", "url": "https://docs.qq.com/doc/t", "mtime": @MS-90000@}]}' },
+    // Written by the case at the start of each run.
+    normalize: MADE_UP_TIMES,
+  });
+  add("ls: -n and -p after a stale sync", ["ls", "-n", "2", "-p", "3"], { mock: lsTwo, home: synced(600000, kept) });
+  add("ls: --dates: owners and times, and both kept", ["ls", "--dates"], {
+    mock: mock([recent([planA, budget]), infoOf(planA.file_id, { last_modify_time: 1700000000000, owner_name: "某人" }), infoOf(budget.file_id, { last_modify_time: 0, owner_name: "" })], [1, 2]),
+    home: synced(600000, kept),
+  });
+  add("ls: --dates: owners that are not text, a time as text", ["ls", "--dates"], {
+    mock: mock([recent([planA, budget]), infoOf(planA.file_id, { last_modify_time: "1600000000000", owner_name: 42 }), infoOf(budget.file_id, { owner_name: true })], [1, 2]),
+  });
+  add("ls: --dates: the answer about one document fails, another is null", ["ls", "--dates"], {
+    mock: mock([recent([planA, budget, kinds[2]]), rule("manage.query_file_info", rpcError("no such file"), { file_id: planA.file_id }), infoOf(budget.file_id, null), infoOf(kinds[2].file_id, { last_modify_time: 1700000000000 })], [1, 3]),
+  });
+  add("ls: a folder by path with --dates: folders look like documents, and nothing is kept", ["ls", "Projects", "--dates"], {
+    mock: mock([
+      rule("manage.folder_list", ok({ list: [{ id: "d1", title: "D1", url: "//docs.qq.com/doc/d1" }, { id: "f2", is_folder: true, title: "Sub", url: "https://docs.qq.com/desktop/folder/f2" }, { id: "s3", title: "S3", url: "https://docs.qq.com/sheet/s3" }], finish: false }), { folder_id: "folderAAAA01" }),
+      folderList({ list: [{ id: "folderAAAA01", is_folder: true, title: "Projects", url: "u" }] }),
+      infoOf("d1", { last_modify_time: 1700000000000, owner_name: "Ann" }),
+      infoOf("s3", { owner_name: "Bo" }),
+    ], [1, 1, 2]),
+    home: synced(600000, kept),
+  });
+  add("ls: the root folder", ["ls", "root"], { mock: mock(folderList({ list: folderItems, finish: true })) });
+  add("ls: an empty folder", ["ls", "folderAAAA01"], { mock: mock(folderList({ list: [] })), home: synced(600000, kept) });
+  add("ls: --json is the same as without a terminal", ["ls", "--json"], { mock: lsTwo, home: synced(600000, kept) });
+  add("ls: first run, no ~/.qqdocs yet", ["ls"], { mock: lsTwo, firstRun: true });
+  late("ls: the service fails", ["ls"], REPORTED, { mock: mock(rule("manage.recent_online_file", rpcError("rate limited"))), home: synced(600000, kept) });
+  late("ls: a folder that is not there", ["ls", "Nowhere"], REPORTED, { mock: mock(folderList({ list: [] })) });
+  late("ls: a document without an address", ["ls"], REPORTED, { mock: mock(recent([{ file_id: "a", file_name: "no address" }])) });
+  back("ls: a cached entry that is null", ["ls"], CRASH, { mock: lsTwo, home: synced(1000, [null]) });
+  back("ls: a cached entry without an address", ["ls"], CRASH, { mock: lsTwo, home: synced(1000, [{ title: "x" }]) });
+  back("ls: a cache without entries", ["ls"], CRASH, { mock: lsTwo, home: { ".qqdocs/cache.json": '{"syncedAt":1}' } });
+  back("ls: a cache that is null", ["ls"], CRASH, { mock: lsTwo, home: { ".qqdocs/cache.json": "null" } });
+  back("ls: a cache whose time is text", ["ls"], "JavaScript's own arithmetic", { mock: lsTwo, home: { ".qqdocs/cache.json": '{"syncedAt":"1","entries":[]}' } });
+  add("ls: a cached time far in the future is just now", ["ls"], { mock: mock([]), home: synced(1000, [{ title: "t", url: "u", mtime: 1e20 }]) });
+  back("ls: a cached time too long ago for a date", ["ls"], CRASH, { mock: lsTwo, home: synced(1000, [{ title: "t", url: "u", mtime: -1e20 }]) });
+
+  // Colours are the TypeScript's own escapes: bun's colour variables do not change them.
+  for (const [what, env] of [["NO_COLOR", { NO_COLOR: "1" }], ["FORCE_COLOR=0", { FORCE_COLOR: "0" }], ["TERM=dumb", { TERM: "dumb" }], ["no TERM", { TERM: null }], ["COLORTERM=truecolor", { COLORTERM: "truecolor" }]]) {
+    add(`usage: ${what}`, ["usage"], { env, home: { ".qqdocs/usage.json": usageAt(85) } });
+    add(`ls: ${what}, after a stale sync`, ["ls"], { env, mock: lsTwo, home: synced(600000, kept) });
+    add(`search: ${what}, and the quota warning`, ["search", "x"], { env, mock: mock(found(hits)), home: { ".qqdocs/usage.json": usageAt(96) } });
+  }
+  // One stream a terminal, the other a pipe.
+  add("ls: only stderr is a terminal: the plain list, fetching… on the terminal, the warning's colour ended", ["ls"], { tty: "stderr", mock: lsTwo, home: { ".qqdocs/usage.json": usageAt(85) } });
+  add("ls: only stdout is a terminal: the warning's colour not ended", ["ls"], { tty: "stdout", mock: lsTwo, home: { ".qqdocs/usage.json": usageAt(96), ...synced(600000, kept) } });
+  add("usage: only stdout is a terminal", ["usage"], { tty: "stdout", home: { ".qqdocs/usage.json": usageAt(97) } });
+  add("usage: only stderr is a terminal", ["usage"], { tty: "stderr", home: { ".qqdocs/usage.json": usageAt(97) } });
+  add("read: only stdout is a terminal", ["read", ID], { tty: "stdout", mock: readMock() });
+  late("canvas find: a block without content, only stderr a terminal", ["canvas", "find", ID, "x"], COLOURED, { tty: "stderr", mock: mock(blocks({ blocks: [{ id: "a" }] })) });
+}
+
 // ── output ───────────────────────────────────────────────────────────────────
 
 const spec = {
@@ -1735,6 +1895,17 @@ const spec = {
   cases,
 };
 const json = `${JSON.stringify(spec, null, 2)}\n`;
+const OUT_TTY = path.join(HERE, "parity-tty.json");
+// On a terminal, one rule more: macOS's terminal driver can send the CR of a
+// line feed twice. Its ttyoutput() (xnu bsd/kern/tty.c) queues the "\r" of
+// ONLCR, and when the queue is then too full for the "\n" it returns without
+// it; ttwrite() writes that "\n" again later, CR and all. Seen on
+// darwin-arm64 in `tty x read: 50 000 characters of content`, which the
+// binary writes at once (CR CR LF in line 612 of what the terminal got). The
+// bytes the program wrote are compared exactly through pipes in
+// rs/parity.json.
+const ttySpec = { ...spec, normalize: [...spec.normalize, ["\\r\\r+\\n", "\r\n"]], cases: ttyCases };
+const ttyJson = `${JSON.stringify(ttySpec, null, 2)}\n`;
 
 /** Who answers the case: `back` everywhere, or `rust` and the systems where it goes back or is skipped. */
 function who(c) {
@@ -1744,16 +1915,19 @@ function who(c) {
 }
 
 if (process.argv.includes("--list")) {
-  for (const c of cases) console.log(`${who(c)}  ${c.name}`);
+  for (const c of [...cases, ...ttyCases]) console.log(`${who(c)}  ${c.name}`);
 } else if (process.argv.includes("--check")) {
   // A checkout on Windows may have turned the line ends into CR LF.
-  if (fs.readFileSync(OUT, "utf8").replace(/\r\n/g, "\n") !== json) {
-    console.error("rs/parity.json is not what rs/parity.gen.mjs writes; run `node rs/parity.gen.mjs`");
-    process.exit(1);
+  for (const [file, text] of [[OUT, json], [OUT_TTY, ttyJson]]) {
+    if (!fs.existsSync(file) || fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n") !== text) {
+      console.error(`rs/${path.basename(file)} is not what rs/parity.gen.mjs writes; run \`node rs/parity.gen.mjs\``);
+      process.exit(1);
+    }
   }
-  console.log(`rs/parity.json is current (${cases.length} cases)`);
+  console.log(`rs/parity.json and rs/parity-tty.json are current (${cases.length} and ${ttyCases.length} cases)`);
 } else {
   fs.writeFileSync(OUT, json);
+  fs.writeFileSync(OUT_TTY, ttyJson);
   const everywhere = cases.filter((c) => typeof c.handback === "string").length;
   const count = (os) => cases.filter((c) => typeof c.handback === "object" && !(c.skip && os in c.skip) && !(os in c.handback)).length;
   const skipped = (os) => cases.filter((c) => c.skip && os in c.skip).length;
@@ -1761,4 +1935,6 @@ if (process.argv.includes("--list")) {
     `wrote ${cases.length} cases to rs/parity.json: ${everywhere} handed back everywhere; for Rust ${count("linux")} on Linux, ` +
       `${count("darwin")} on macOS, ${count("win32")} on Windows (${skipped("win32")} skipped there)`,
   );
+  const answered = ttyCases.filter((c) => typeof c.handback === "object").length;
+  console.log(`wrote ${ttyCases.length} cases to rs/parity-tty.json, on a terminal: for Rust ${answered} on Linux and macOS (all skipped on Windows)`);
 }

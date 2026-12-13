@@ -127,6 +127,8 @@ pub fn find(mcp: &Mcp, args: &FindArgs, effects: &mut Effects) -> Res<()> {
         effects.log(&format!("ID: {}", template(prop(block, "id")?)?));
         // `console.log(block.content)`: only text is printed as it is.
         match prop(block, "content")? {
+            // bun colours `undefined` on a terminal and under FORCE_COLOR.
+            None if crate::env::runtime_colours_values() => return Err(HandBack),
             None => effects.log("undefined"),
             Some(Json::Str(content)) => effects.log(content),
             Some(_) => return Err(HandBack),

@@ -25,3 +25,8 @@ net = ["dep:ureq"]
 [dependencies]
 # HTTPS client: blocking, rustls with ring and Mozilla's roots, no system TLS.
 ureq = { version = "3.5.2", default-features = false, features = ["rustls", "gzip"], optional = true }
+# The local day of the call counter. The zone data is compiled in, as the
+# JavaScript runtime carries its own (ICU's): the answer then does not depend
+# on which zone files a machine has installed (src/zone.rs compares every
+# zone with the runtime).
+jiff = { version = "1.0.3", default-features = false, features = ["std", "tzdb-bundle-always"] }

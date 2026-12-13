@@ -88,7 +88,7 @@ impl Command {
             Command::Usage(args) => usage::run(env, args),
             Command::Calibrate(args) => usage::calibrate(env, args),
             Command::Tools(args) => online(env, |mcp, effects| tools::run(mcp, args, effects)),
-            Command::Ls(args) => online(env, |mcp, effects| ls::run(mcp, args, effects)),
+            Command::Ls(args) => online(env, |mcp, effects| ls::run(env, mcp, args, effects)),
             Command::Search(args) => online(env, |mcp, effects| search::run(mcp, args, effects)),
             Command::Read(args) => online(env, |mcp, effects| read::run(env, mcp, args, effects)),
             Command::Info(args) => online(env, |mcp, effects| info::run(mcp, args, effects)),
@@ -112,6 +112,8 @@ pub struct Effects {
     pub calls: u32,
     /// `setCachedDoc(fileId, content, info)`
     pub remember: Option<read::Remember>,
+    /// The entries of `ls` on a terminal, for ~/.qqdocs/cache.json.
+    pub sync_cache: Option<Vec<Json>>,
 }
 
 impl Effects {
@@ -160,9 +162,22 @@ pub fn either<'a>(value: &'a Json, first: &str, second: &str) -> Res<Option<&'a 
     }
 }
 
-/// `formatLink(text, url)` where standard output is not a terminal.
+/// `formatLink(text, url)`: an OSC 8 link on a terminal, Markdown elsewhere.
 pub fn link(text: &str, url: &str) -> String {
-    format!("[{text}]({url})")
+    if crate::env::stdout_is_terminal() {
+        format!("\x1b]8;;{url}\x1b\\{text}\x1b]8;;\x1b\\")
+    } else {
+        format!("[{text}]({url})")
+    }
+}
+
+/// `dim(s)`: dimmed on a terminal.
+pub fn dim(text: &str) -> String {
+    if crate::env::stdout_is_terminal() {
+        format!("\x1b[2m{text}\x1b[0m")
+    } else {
+        text.to_string()
+    }
 }
 
 /// `docTypeExt(docTypeFromUrl(url))`
