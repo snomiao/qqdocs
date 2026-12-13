@@ -3,7 +3,7 @@
 //! The parity cases (rs/parity.json) compare the two implementations. What
 //! they cannot set up is checked here, with the binary alone: a package of
 //! its own beside the binary (for the `.env.local` files src/env.ts reads
-//! there), a terminal, a machine without bun, a project several directories
+//! there), a machine without bun, a project several directories
 //! above the current one, the machine's own zone, the second command name,
 //! and the binary's own two variables. `bun` is a stand-in that prints the
 //! arguments it was given, so a line starting with `JS:` means the
@@ -148,9 +148,10 @@ fn the_package_is_looked_at_where_it_really_is() {
 }
 
 /// On a terminal the TypeScript prints links and colours and redraws its
-/// list; the binary leaves a terminal to it. `script` provides one.
+/// list, and so does the binary (rs/parity-tty.json compares that with the
+/// TypeScript); `script` provides one. The usage bar is green there.
 #[test]
-fn a_terminal_goes_back() {
+fn a_terminal_is_answered() {
     if !Path::new("/usr/bin/script").exists() || !cfg!(target_os = "linux") {
         eprintln!("skipped: no util-linux script(1) to provide a terminal");
         return;
@@ -166,7 +167,8 @@ fn a_terminal_goes_back() {
         .stdin(std::process::Stdio::null())
         .output()
         .unwrap();
-    assert!(handed_back(&output), "{output:?}");
+    assert!(!handed_back(&output), "{output:?}");
+    assert!(stdout(&output).contains("  Today  \x1b[32m["), "{output:?}");
 }
 
 /// QQDOCS_PARITY_MCP_URL is the binary's own (the TypeScript's address is a
@@ -220,18 +222,26 @@ fn without_bun_the_javascript_is_not_given_to_node() {
 
 /// bun reads package.json, tsconfig.json and jsconfig.json of the current
 /// directory and of every directory above it, and reports what it finds
-/// wrong with them. The binary leaves a directory inside a project to it,
-/// however far up the project's files are.
+/// wrong with them. The binary answers in a directory whose project files
+/// bun passes over in silence, however far up they are, and leaves the rest
+/// to it. Above the program, a tsconfig.json or jsconfig.json can change
+/// where its imports come from: there only one that sets nothing bun reads
+/// is answered, wherever the command is started.
 #[test]
-fn a_project_file_anywhere_above_the_current_directory_goes_back() {
+fn project_files_above_the_current_directory_and_above_the_program() {
     for file in ["package.json", "tsconfig.json", "jsconfig.json"] {
         for place in ["cwd/deep/er", "cwd/deep", "cwd", ""] {
             let sandbox = Sandbox::new(&format!("project-{}-{}", file.replace('.', "-"), place.replace('/', "-")));
             let deep = sandbox.dir.join("cwd/deep/er");
             fs::create_dir_all(&deep).unwrap();
-            assert!(!handed_back(&sandbox.command(&["usage"]).current_dir(&deep).output().unwrap()), "before: {file} in {place:?}");
-            fs::write(sandbox.dir.join(place).join(file), "{}").unwrap();
-            assert!(handed_back(&sandbox.command(&["usage"]).current_dir(&deep).output().unwrap()), "{file} in {place:?}");
+            let usage = || handed_back(&sandbox.command(&["usage"]).current_dir(&deep).output().unwrap());
+            assert!(!usage(), "before: {file} in {place:?}");
+            fs::write(sandbox.dir.join(place).join(file), "{\"name\": \"x\", // c\n}").unwrap();
+            assert!(!usage(), "a file bun takes: {file} in {place:?}");
+            for odd in ["{ not json", "{\"a\":1,\"a\":2}", "\n"] {
+                fs::write(sandbox.dir.join(place).join(file), odd).unwrap();
+                assert!(usage(), "{odd:?}: {file} in {place:?}");
+            }
         }
     }
     // Below the current directory, or beside it, is not above it.
@@ -240,30 +250,47 @@ fn a_project_file_anywhere_above_the_current_directory_goes_back() {
     fs::write(sandbox.dir.join("cwd/sub/package.json"), "{ not json").unwrap();
     fs::write(sandbox.dir.join("home/package.json"), "{ not json").unwrap();
     assert!(!handed_back(&sandbox.run(&["usage"])));
+    // Above the program (the package is <dir>/a/b/pkg, the command runs in
+    // <dir>/cwd): what bun reads there goes back, what it does not is
+    // answered.
+    for file in ["tsconfig.json", "jsconfig.json"] {
+        for place in ["a", "a/b", "a/b/pkg", "a/b/pkg/bin"] {
+            let sandbox = Sandbox::new(&format!("above-{}-{}", file.replace('.', "-"), place.replace('/', "-")));
+            let target = sandbox.dir.join(place).join(file);
+            fs::write(&target, "{\"compilerOptions\": {\"strict\": true}}").unwrap();
+            assert!(!handed_back(&sandbox.run(&["usage"])), "inert: {file} in {place}");
+            for reads in ["{\"compilerOptions\": {\"paths\": {\"yargs\": [\"./evil.ts\"]}}}", "{\"compilerOptions\": {\"baseUrl\": \".\"}}", "{\"extends\": \"./base.json\"}", "{ bad"] {
+                fs::write(&target, reads).unwrap();
+                assert!(handed_back(&sandbox.run(&["usage"])), "{reads}: {file} in {place}");
+            }
+        }
+    }
 }
 
 /// The local day comes from the zone data inside bun. The binary answers
-/// only for zones that are a fixed number of hours from UTC by their name.
+/// for every zone of its own database by its exact name, outside the
+/// stretches where the two are known to differ (src/zone.rs), and leaves
+/// every other way of naming a zone to the JavaScript.
 #[test]
-fn only_a_zone_fixed_by_its_name_is_answered() {
+fn a_zone_by_its_exact_name_is_answered() {
     let sandbox = Sandbox::new("zone");
-    for zone in ["UTC", "Etc/UTC", "Etc/GMT-8", "Etc/GMT+12", "Etc/GMT-14"] {
+    for zone in ["UTC", "Etc/UTC", "Etc/GMT-8", "Etc/GMT+12", "Etc/GMT-14", "Etc/GMT", "GMT", "Asia/Shanghai", "Asia/Tokyo", "Europe/London", "America/New_York"] {
         assert!(!handed_back(&sandbox.command(&["usage"]).env("TZ", zone).output().unwrap()), "{zone}");
     }
-    for zone in ["Asia/Shanghai", "America/Vancouver", "Europe/London", "Etc/GMT", "Etc/GMT+13", "GMT", "CST-8", ":UTC", "utc", ""] {
+    for zone in ["Etc/GMT+13", "CST-8", "JST-9", ":UTC", ":Asia/Tokyo", "utc", "asia/tokyo", "", "/usr/share/zoneinfo/UTC", "Mars/Olympus"] {
         assert!(handed_back(&sandbox.command(&["usage"]).env("TZ", zone).output().unwrap()), "{zone:?}");
     }
-    // Without TZ it is the machine's own zone: answered where /etc/localtime
-    // links to UTC (and /etc/timezone, if there is one, says the same), and
-    // never on macOS, where the binary takes the zone from TZ only.
-    let is_utc = |name: &str| matches!(name.trim(), "UTC" | "Etc/UTC");
-    let linked_to_utc = fs::read_link("/etc/localtime")
-        .ok()
-        .and_then(|target| target.to_str().and_then(|target| target.split_once("/zoneinfo/")).map(|(_, name)| is_utc(name)))
-        .unwrap_or(false);
-    let named_utc = fs::read_to_string("/etc/timezone").map(|name| is_utc(&name)).unwrap_or(!Path::new("/etc/timezone").exists());
-    let output = sandbox.command(&["usage"]).env_remove("TZ").output().unwrap();
-    assert_eq!(handed_back(&output), cfg!(target_os = "macos") || !(linked_to_utc && named_utc), "{output:?}");
+    // Without TZ it is the machine's own zone: the one /etc/localtime leads
+    // to, every link followed, named after `/zoneinfo/`.
+    #[cfg(target_os = "linux")]
+    {
+        let named = fs::canonicalize("/etc/localtime")
+            .ok()
+            .and_then(|real| real.to_str().map(str::to_string))
+            .is_some_and(|real| real.split("/zoneinfo/").count() == 2 && !real.contains("/zoneinfo/posix/") && !real.contains("/zoneinfo/right/"));
+        let output = sandbox.command(&["usage"]).env_remove("TZ").output().unwrap();
+        assert_eq!(handed_back(&output), !named, "{output:?}");
+    }
 }
 
 /// The package installs the same file under two names, `qqdocs` and `qqdoc`.

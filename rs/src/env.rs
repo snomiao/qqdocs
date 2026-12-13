@@ -20,9 +20,9 @@
 //!
 //! `startup` reproduces these for the plain cases and returns `HandBack` for
 //! every state it does not reproduce (a `.env` file in syntax bun interprets,
-//! a YAML file that is more than `key: value` lines, a directory inside a
-//! JavaScript project, a zone that is not UTC, proxy settings, a terminal,
-//! …). It runs before anything is printed, sent or written.
+//! a YAML file that is more than `key: value` lines, a project file bun
+//! would report on, a day the runtime's zone data reads otherwise, proxy
+//! settings, …). It runs before anything is printed, sent or written.
 
 use std::fs;
 use std::io::{ErrorKind, IsTerminal};
@@ -31,6 +31,8 @@ use std::sync::OnceLock;
 
 use crate::clock;
 use crate::json;
+use crate::project;
+use crate::zone::{self, Zone};
 
 /// "Not mine": the invocation has to go to the JavaScript. Only ever returned
 /// before the first output and the first change on disk.
@@ -77,56 +79,78 @@ pub const OBJECT_MEMBERS: [&str; 12] = [
 /// The files bun loads when NODE_ENV is unset, strongest first.
 const BUN_DOTENV_FILES: [&str; 4] = [".env.development.local", ".env.local", ".env.development", ".env"];
 
-/// The files bun reads in the current directory and in every directory above
-/// it, whatever script it was asked to run. It writes what it finds wrong
-/// with them to standard error and goes on: a file it cannot parse, a key
-/// given twice, a `type` or an `exports` it does not accept.
-const PROJECT_FILES: [&str; 3] = ["package.json", "tsconfig.json", "jsconfig.json"];
+/// Whether standard output and standard error are terminals, as the
+/// TypeScript saw it when it started; set by `Env::startup`.
+static TERMINALS: OnceLock<(bool, bool)> = OnceLock::new();
 
-/// Minutes east of UTC of this machine's zone, set by `Env::startup`.
-static ZONE: OnceLock<i32> = OnceLock::new();
+/// `process.stdout.isTTY`
+pub fn stdout_is_terminal() -> bool {
+    TERMINALS.get().is_some_and(|terminals| terminals.0)
+}
 
-/// `localDateStr()`: today in the local zone. Empty only before
-/// `Env::startup` has vouched for the clock.
+/// `process.stderr.isTTY`
+pub fn stderr_is_terminal() -> bool {
+    TERMINALS.get().is_some_and(|terminals| terminals.1)
+}
+
+/// Whether bun colours what `console.log` prints of a value that is not
+/// text (`undefined`, a number): on a terminal (bun 1.4.5 looks at stdout
+/// alone; either is taken here), or wherever FORCE_COLOR is set. Where the
+/// TypeScript prints such a value, the binary hands back when this is so.
+pub fn runtime_colours_values() -> bool {
+    stdout_is_terminal() || stderr_is_terminal() || std::env::var_os("FORCE_COLOR").is_some()
+}
+
+/// This machine's zone, set by `Env::startup`.
+static ZONE: OnceLock<Zone> = OnceLock::new();
+
+/// `localDateStr()`: today in the local zone. `Env::startup` has made sure
+/// that the runtime gives the same day from the start on for longer than a
+/// command takes. Empty only before `Env::startup` has vouched for the
+/// clock.
 pub fn local_day() -> String {
-    let minutes_east = ZONE.get().copied().unwrap_or(0);
-    clock::now_ms().and_then(|now| clock::local_date(now, minutes_east)).unwrap_or_default()
+    let (Some(zone), Some(now)) = (ZONE.get(), clock::now_ms()) else { return String::new() };
+    zone.day(now as i64).or_else(|_| zone.day_regardless(now as i64)).unwrap_or_default()
+}
+
+/// The day kept in UTC, for the tests of what keeps it.
+#[cfg(test)]
+pub fn keep_days_in_utc() {
+    let _ = ZONE.set(Zone::utc());
 }
 
 const TOKEN: &str = "TENCENT_DOCS_TOKEN";
 
 impl Env {
     pub fn startup() -> Res<Env> {
-        // On a terminal the TypeScript prints links, colours and a list that
-        // redraws itself. None of that can be compared by the parity runner.
-        if std::io::stdout().is_terminal() || std::io::stderr().is_terminal() {
+        // `process.stdout.isTTY` and `process.stderr.isTTY`: on a terminal
+        // the TypeScript prints links and colours, and `ls` redraws its list.
+        // A Windows console was never compared (and Windows goes back below
+        // in any case).
+        let terminals = (std::io::stdout().is_terminal(), std::io::stderr().is_terminal());
+        if cfg!(windows) && (terminals.0 || terminals.1) {
             return Err(HandBack);
         }
+        let _ = TERMINALS.set(terminals);
         for (name, _) in std::env::vars_os() {
             let Some(name) = name.to_str() else { continue };
             if steers_the_runtime(&name.to_ascii_uppercase()) {
                 return Err(HandBack);
             }
         }
-        // 4. The local day, for a zone that needs no zone data.
-        let minutes_east = fixed_zone()?;
-        if clock::now_ms().and_then(|now| clock::local_date(now, minutes_east)).is_none() {
-            return Err(HandBack);
-        }
-        let _ = ZONE.set(minutes_east);
+        // 4. The local day, in a zone and at a time where the runtime's data
+        //    and the binary's agree on it (zone.rs).
+        let zone = zone::local_zone()?;
+        zone.day_is_certain(clock::now_ms().ok_or(HandBack)? as i64)?;
+        let _ = ZONE.set(zone);
         let home = home_dir()?;
         let cwd = std::env::current_dir().map_err(|_| HandBack)?;
         let sep = std::path::MAIN_SEPARATOR;
 
-        // What bun accepts in a project's files without a word is its
-        // parsers' to say (they take comments and trailing commas, and warn
-        // about values they do not like), so a directory inside a project is
-        // left to it. A file of that name in any form counts.
-        for dir in cwd.ancestors() {
-            if PROJECT_FILES.iter().any(|file| !absent(&dir.join(file))) {
-                return Err(HandBack);
-            }
-        }
+        // package.json, tsconfig.json and jsconfig.json here and above, and
+        // above the program: only those bun passes over in silence, and that
+        // change nothing for the program (project.rs).
+        project::quiet(&cwd, crate::js_fallback::package_root().as_deref())?;
 
         // bun reads bunfig.toml from the directory and from the user's
         // configuration; it can preload scripts and switch .env loading off.
@@ -227,12 +251,15 @@ fn endpoint() -> Res<String> {
 }
 
 /// Variables that change what bun does before or underneath the program:
-/// which files it loads, extra options, how `fetch` connects.
+/// which files it loads, extra options, how `fetch` connects, what its
+/// allocator reports, where ICU finds the time zone data.
 fn steers_the_runtime(upper_name: &str) -> bool {
     upper_name.starts_with("NODE_")
         // BUN_INSTALL is in every bun user's profile and only says where bun lives.
         || (upper_name.starts_with("BUN_") && !upper_name.starts_with("BUN_INSTALL"))
-        || matches!(upper_name, "HTTP_PROXY" | "HTTPS_PROXY" | "ALL_PROXY" | "SSL_CERT_FILE" | "SSL_CERT_DIR")
+        || upper_name.starts_with("MIMALLOC_")
+        || upper_name.starts_with("ICU_")
+        || matches!(upper_name, "HTTP_PROXY" | "HTTPS_PROXY" | "ALL_PROXY" | "SSL_CERT_FILE" | "SSL_CERT_DIR" | "TZDIR")
 }
 
 /// Variables that would change how bun or the program behaves if a `.env`
@@ -244,80 +271,6 @@ fn changes_the_runtime(key: &str) -> bool {
         || key.starts_with("BUN_")
         || key.starts_with("QQDOCS_")
         || steers_the_runtime(&key)
-}
-
-/// How many minutes east of UTC this machine's zone always is, if its name
-/// alone says so.
-///
-/// The usage counter is kept per local day. JavaScript takes the zone's name
-/// from TZ, or from the system when TZ is not set, and the zone's rules from
-/// the data inside its runtime (ICU, in bun). That data is of another release
-/// than the files in /usr/share/zoneinfo, and the two disagree wherever a
-/// zone's rules changed in between (America/Vancouver, between bun 1.4.0 and
-/// tzdata 2026b), so a day worked out from the system's files can be the
-/// wrong one. Only a zone that is a fixed number of hours from UTC by
-/// definition is the same in every release: UTC itself, and Etc/GMT±N.
-/// Every other zone, and every other way of naming one, goes back.
-fn fixed_zone() -> Res<i32> {
-    // Windows names its zones differently, and bun maps them by rules of its own.
-    if cfg!(windows) {
-        return Err(HandBack);
-    }
-    if let Some(tz) = std::env::var_os("TZ") {
-        return minutes_east_by_name(tz.to_str().ok_or(HandBack)?);
-    }
-    // On macOS reading the system's zone has not been compared with bun on a
-    // Mac whose zone is UTC (the Mac the port was tried on is not), so there
-    // only TZ is taken.
-    if cfg!(target_os = "macos") {
-        return Err(HandBack);
-    }
-    // The system's zone is the one /etc/localtime links to. Only UTC is
-    // taken from there, and only where nothing else on the machine names
-    // another zone.
-    let link = fs::read_link("/etc/localtime").map_err(|_| HandBack)?;
-    if !is_utc(linked_zone(link.to_str().ok_or(HandBack)?).ok_or(HandBack)?) {
-        return Err(HandBack);
-    }
-    match fs::read("/etc/timezone") {
-        Ok(bytes) if !is_utc(String::from_utf8_lossy(&bytes).trim()) => Err(HandBack),
-        Ok(_) => Ok(0),
-        Err(err) if err.kind() == ErrorKind::NotFound => Ok(0),
-        Err(_) => Err(HandBack),
-    }
-}
-
-fn is_utc(name: &str) -> bool {
-    matches!(name, "UTC" | "Etc/UTC")
-}
-
-/// The zone a link like `/usr/share/zoneinfo/Etc/UTC` names: what follows
-/// `/zoneinfo/`.
-fn linked_zone(target: &str) -> Option<&str> {
-    target.split_once("/zoneinfo/").map(|(_, name)| name)
-}
-
-/// The offset of a zone whose name fixes it: `UTC`, `Etc/UTC`, `Etc/GMT+N`
-/// (N hours behind UTC, 1 to 12; the sign is POSIX's) and `Etc/GMT-N` (N
-/// hours ahead, 1 to 14).
-fn minutes_east_by_name(name: &str) -> Res<i32> {
-    if is_utc(name) {
-        return Ok(0);
-    }
-    let hours = name.strip_prefix("Etc/GMT").ok_or(HandBack)?;
-    let (ahead, most) = match hours.chars().next() {
-        Some('+') => (-1, 12),
-        Some('-') => (1, 14),
-        _ => return Err(HandBack),
-    };
-    let digits = &hours[1..];
-    if digits.is_empty() || digits.len() > 2 || digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(HandBack);
-    }
-    match digits.parse::<i32>() {
-        Ok(n) if n <= most => Ok(ahead * n * 60),
-        _ => Err(HandBack),
-    }
 }
 
 fn absent(path: &Path) -> bool {
@@ -543,24 +496,6 @@ mod tests {
         ] {
             assert_eq!(plain_config_tier(text), Err(HandBack), "{text:?}");
         }
-    }
-
-    #[test]
-    fn only_zones_fixed_by_their_name_are_taken() {
-        for (name, minutes) in [("UTC", 0), ("Etc/UTC", 0), ("Etc/GMT+12", -720), ("Etc/GMT+1", -60), ("Etc/GMT-1", 60), ("Etc/GMT-8", 480), ("Etc/GMT-14", 840)] {
-            assert_eq!(minutes_east_by_name(name), Ok(minutes), "{name}");
-        }
-        for name in [
-            "", "utc", "GMT", "Etc/GMT", "Etc/GMT0", "Etc/GMT+0", "Etc/GMT-0", "Etc/GMT+13", "Etc/GMT-15", "Etc/GMT+01", "Etc/GMT+1.5", "Etc/GMT+", "Etc/GMT+１",
-            "Etc/UCT", "Etc/Zulu", "Asia/Tokyo", "Asia/Shanghai", "America/Vancouver", "Europe/London", "JST-9", "UTC0", ":UTC", "UTC ", "+08:00", "Etc/GMT-8 ",
-        ] {
-            assert_eq!(minutes_east_by_name(name), Err(HandBack), "{name:?}");
-        }
-        assert_eq!(linked_zone("/usr/share/zoneinfo/Etc/UTC"), Some("Etc/UTC"));
-        assert_eq!(linked_zone("../usr/share/zoneinfo/UTC"), Some("UTC"));
-        assert_eq!(linked_zone("/var/db/timezone/zoneinfo/Asia/Shanghai"), Some("Asia/Shanghai"));
-        assert_eq!(linked_zone("/usr/share/zoneinfo"), None);
-        assert_eq!(linked_zone("/etc/UTC"), None);
     }
 
     #[test]

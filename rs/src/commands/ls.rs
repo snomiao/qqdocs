@@ -1,13 +1,15 @@
-//! `qqdocs ls [folder]` / `list`, where standard output is not a terminal
-//! (src/index.ts cmdDocsLs: the JSON mode and the "plain mode for non-TTY").
+//! `qqdocs ls [folder]` / `list` (src/index.ts cmdDocsLs): the JSON mode, the
+//! "plain mode for non-TTY", and the list on a terminal that shows the
+//! documents of the last sync and then redraws them.
 
 use std::collections::HashMap;
+use std::fs;
 
-use super::{extension_for_url, info_call, link, looks_like_file_id, prop, template, Effects};
+use super::{dim, extension_for_url, info_call, link, looks_like_file_id, prop, template, Effects};
 use crate::args::{self, Flag, Kind, Opt, Spec};
 use crate::clock;
-use crate::env::{HandBack, Res};
-use crate::json::{self, Json};
+use crate::env::{Env, HandBack, Res};
+use crate::json::{self, Json, Object};
 use crate::mcp::{Failed, Mcp};
 
 pub struct Args {
@@ -39,7 +41,10 @@ pub fn parse(rest: &[String]) -> Option<Args> {
     })
 }
 
-pub fn run(mcp: &Mcp, args: &Args, effects: &mut Effects) -> Res<()> {
+pub fn run(env: &Env, mcp: &Mcp, args: &Args, effects: &mut Effects) -> Res<()> {
+    if !args.json && crate::env::stdout_is_terminal() {
+        return on_terminal(env, mcp, args, effects);
+    }
     match &args.folder {
         Some(folder) => folder_contents(mcp, args, folder, effects),
         None => recent(mcp, args, effects),
@@ -52,12 +57,7 @@ pub fn run(mcp: &Mcp, args: &Args, effects: &mut Effects) -> Res<()> {
 const FETCHING: &str = "fetching…\r          \r";
 
 fn recent(mcp: &Mcp, args: &Args, effects: &mut Effects) -> Res<()> {
-    // `listRecent(count, page)`: `r.files ?? r.file ?? []`
-    let answer = mcp.call("manage.recent_online_file", json::object([("num", Json::Num(args.page)), ("count", Json::Num(args.count))]))?;
-    let files = match answer.prop_nullish("files").map_err(|_| HandBack)? {
-        Some(files) => files.clone(),
-        None => answer.prop_nullish("file").map_err(|_| HandBack)?.cloned().unwrap_or(Json::Arr(Vec::new())),
-    };
+    let files = list_recent(mcp, args)?;
     if args.json {
         effects.log(&files.pretty());
         return Ok(());
@@ -128,6 +128,210 @@ fn folder_contents(mcp: &Mcp, args: &Args, folder: &str, effects: &mut Effects) 
 fn row(title: &str, url: &str, extension: &str, date: Option<&String>) -> String {
     let date = date.map(|date| format!("  {date}")).unwrap_or_default();
     format!("  {} {extension}{date}", link(title, url))
+}
+
+// ── on a terminal ────────────────────────────────────────────────────────────
+
+/// How long the documents of the last sync are shown as they are, without
+/// asking the service (`FRESH_TTL_MS`).
+const FRESH_MS: f64 = 300_000.0;
+
+/// `toRow(...)`: what `printRow` prints of a document.
+struct Row {
+    title: String,
+    url: String,
+    /// `info?.mtime` and `info?.owner`, where truthy.
+    modified: Option<Json>,
+    owner: Option<Json>,
+}
+
+impl Row {
+    /// `toRow(id, title, url, stale, info)`: `docTypeFromUrl(url)` needs text.
+    fn new(title: Option<&Json>, url: Option<&Json>, info: Option<&Info>) -> Res<Row> {
+        let Some(Json::Str(url)) = url else { return Err(HandBack) };
+        let info = info.cloned().unwrap_or_default();
+        Ok(Row { title: template(title)?, url: url.clone(), modified: info.modified, owner: info.owner })
+    }
+
+    /// `printRow(r)`
+    fn print(&self, now: f64) -> Res<String> {
+        let mut parts = vec![format!("  {} {}", link(&self.title, &self.url), dim(extension_for_url(&self.url)))];
+        if let Some(owner) = &self.owner {
+            parts.push(dim(&template(Some(owner))?));
+        }
+        if let Some(modified) = &self.modified {
+            parts.push(dim(&relative_date(modified, now)?));
+        }
+        Ok(parts.join("  "))
+    }
+}
+
+/// What `fetchInfoMap` keeps of a document's `getDocInfo`, where truthy.
+#[derive(Clone, Default)]
+struct Info {
+    modified: Option<Json>,
+    owner: Option<Json>,
+}
+
+/// The list on a terminal: the documents of the last sync (`loadSyncCache`),
+/// dimmed when the sync is over five minutes old; then, unless it is not,
+/// the list as the service has it now, written over them.
+///
+/// The TypeScript prints the old list before it asks the service. Here
+/// everything is asked first and printed at once, the same bytes: a request
+/// that fails is the JavaScript's to report (`⚠ fetch failed: …`, in bun's
+/// words), and nothing may have been printed when it is handed back.
+fn on_terminal(env: &Env, mcp: &Mcp, args: &Args, effects: &mut Effects) -> Res<()> {
+    let (synced, entries) = sync_cache(env)?;
+    let now = clock::now_ms().ok_or(HandBack)?;
+    let fresh = now - synced < FRESH_MS;
+    let mut cached = Vec::new();
+    for entry in &entries {
+        let info = Info { modified: truthy(prop(entry, "mtime")?), owner: truthy(prop(entry, "owner")?) };
+        cached.push(Row::new(prop(entry, "title")?, prop(entry, "url")?, Some(&info))?);
+    }
+    let mut out = String::new();
+    for row in &cached {
+        let line = row.print(now)?;
+        out.push_str(&if fresh { line } else { dim(&line) });
+        out.push('\n');
+    }
+    if fresh {
+        out.push_str(&dim("  ✓ up to date (cached)"));
+        out.push('\n');
+        effects.stdout.push_str(&out);
+        return Ok(());
+    }
+    out.push_str(&dim("  fetching…"));
+    out.push('\n');
+    let printed = cached.len() + 1;
+    let mut rows = Vec::new();
+    let mut cache = None;
+    match &args.folder {
+        Some(folder) => {
+            let folder_id = resolve_folder_id(mcp, folder)?;
+            let (list, _) = list_folder(mcp, folder_id.as_deref())?;
+            let Json::Arr(list) = list else { return Err(HandBack) };
+            let infos = if args.dates {
+                let mut documents = Vec::new();
+                for item in &list {
+                    if !prop(item, "is_folder")?.is_some_and(Json::truthy) {
+                        documents.push(prop(item, "id")?);
+                    }
+                }
+                info_map(mcp, documents)?
+            } else {
+                HashMap::new()
+            };
+            for item in &list {
+                // `i.url.startsWith("//")`
+                let Some(Json::Str(url)) = prop(item, "url")? else { return Err(HandBack) };
+                let url = json::string(&if url.starts_with("//") { format!("https:{url}") } else { url.clone() });
+                let info = id_key(prop(item, "id")?).and_then(|id| infos.get(&id));
+                rows.push(Row::new(prop(item, "title")?, Some(&url), info)?);
+            }
+        }
+        None => {
+            let files = list_recent(mcp, args)?;
+            let Json::Arr(files) = files else { return Err(HandBack) };
+            let infos = if args.dates { info_map(mcp, files.iter().map(|file| prop(file, "file_id")).collect::<Res<_>>()?)? } else { HashMap::new() };
+            let mut written = Vec::new();
+            for file in &files {
+                let id = prop(file, "file_id")?;
+                let info = id_key(id).and_then(|id| infos.get(&id));
+                let row = Row::new(prop(file, "file_name")?, prop(file, "file_url")?, info)?;
+                // `{ file_id, title, url, mtime?, owner? }`: JSON.stringify
+                // leaves out what is undefined.
+                let mut entry = Object::new();
+                if let Some(id) = id {
+                    entry.set("file_id", id.clone());
+                }
+                if let Some(title) = prop(file, "file_name")? {
+                    entry.set("title", title.clone());
+                }
+                entry.set("url", json::string(&row.url));
+                if let Some(modified) = &row.modified {
+                    entry.set("mtime", modified.clone());
+                }
+                if let Some(owner) = &row.owner {
+                    entry.set("owner", owner.clone());
+                }
+                written.push(Json::Obj(entry));
+                rows.push(row);
+            }
+            cache = Some(written);
+        }
+    }
+    let now = clock::now_ms().ok_or(HandBack)?;
+    out.push_str(&format!("\x1b[{printed}A"));
+    for row in &rows {
+        out.push_str(&format!("\x1b[2K{}\n", row.print(now)?));
+    }
+    out.push_str(&format!("\x1b[J{}\n", dim("  ✓ up to date")));
+    effects.sync_cache = cache;
+    effects.stdout.push_str(&out);
+    Ok(())
+}
+
+/// `{ syncedAt: Date.now(), entries }`, as `JSON.stringify(…, null, 2)`
+/// writes it; a failure is ignored.
+pub fn write_sync_cache(env: &Env, entries: &[Json]) {
+    let Some(synced) = clock::now_ms() else { return };
+    let cache = json::object([("syncedAt", Json::Num(synced)), ("entries", Json::Arr(entries.to_vec()))]);
+    let _ = fs::write(env.state_file("cache.json"), cache.pretty());
+}
+
+/// A value, where JavaScript takes it as true.
+fn truthy(value: Option<&Json>) -> Option<Json> {
+    value.filter(|value| value.truthy()).cloned()
+}
+
+/// `loadSyncCache()`: when the documents were synced, and the entries. A
+/// file that cannot be read or is not JSON is no sync at all; one of another
+/// shape than the TypeScript writes is not reproduced.
+fn sync_cache(env: &Env) -> Res<(f64, Vec<Json>)> {
+    let Ok(bytes) = fs::read(env.state_file("cache.json")) else { return Ok((0.0, Vec::new())) };
+    let text = String::from_utf8(bytes).map_err(|_| HandBack)?;
+    match json::parse(&text) {
+        Err(json::ParseError::Syntax) => Ok((0.0, Vec::new())),
+        Err(json::ParseError::Unsupported) => Err(HandBack),
+        Ok(Json::Arr(entries)) => Ok((0.0, entries)),
+        Ok(Json::Obj(cache)) => match (cache.get("syncedAt"), cache.get("entries")) {
+            (Some(Json::Num(synced)), Some(Json::Arr(entries))) => Ok((*synced, entries.clone())),
+            _ => Err(HandBack),
+        },
+        Ok(_) => Err(HandBack),
+    }
+}
+
+/// `fetchInfoMap(ids)`: `getDocInfo` for each document, all at once, a
+/// failure being no answer (`.catch(() => null)`).
+fn info_map(mcp: &Mcp, ids: Vec<Option<&Json>>) -> Res<HashMap<String, Info>> {
+    let ids: Vec<String> = ids.into_iter().map(|id| id_key(id).ok_or(HandBack)).collect::<Res<_>>()?;
+    let calls = ids.iter().map(|id| info_call(id)).map(|(tool, call_args)| (tool, call_args, true)).collect();
+    let answers = mcp.call_together(calls);
+    let mut infos = HashMap::new();
+    for (id, answer) in ids.into_iter().zip(answers) {
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(Failed::Thrown) => continue,
+            Err(Failed::NotReproduced) => return Err(HandBack),
+        };
+        // `if (val) map.set(id, { mtime: val.last_modify_time, owner: val.owner_name })`
+        if answer.truthy() {
+            infos.insert(id, Info { modified: truthy(prop(&answer, "last_modify_time")?), owner: truthy(prop(&answer, "owner_name")?) });
+        }
+    }
+    Ok(infos)
+}
+
+/// `listRecent(count, page)`: `r.files ?? r.file ?? []`
+fn list_recent(mcp: &Mcp, args: &Args) -> Res<Json> {
+    let answer = mcp.call("manage.recent_online_file", json::object([("num", Json::Num(args.page)), ("count", Json::Num(args.count))]))?;
+    Ok(match answer.prop_nullish("files").map_err(|_| HandBack)? {
+        Some(files) => files.clone(),
+        None => answer.prop_nullish("file").map_err(|_| HandBack)?.cloned().unwrap_or(Json::Arr(Vec::new())),
+    })
 }
 
 /// `listFolderContents(folderId)`: `{ list: r.list ?? [], finish: r.finish ?? true }`

@@ -12,6 +12,7 @@ mod env;
 mod js_fallback;
 mod json;
 mod mcp;
+mod project;
 // Update notices and `qqdocs upgrade` (README "Updates"). Unused here: its
 // `poll` and the `version_on_disk` it reads, for long-running processes,
 // which qqdocs has none of, and `TEMPLATE`, which names the template version
@@ -19,6 +20,7 @@ mod mcp;
 #[allow(dead_code)]
 mod update_check;
 mod usage;
+mod zone;
 
 use std::io::Write as _;
 
@@ -110,6 +112,11 @@ fn finish(env: &Env, effects: &Effects, warns: bool, updates: Option<update_chec
     if let Some(document) = &effects.remember {
         commands::read::remember(env, document);
     }
+    // `ls` on a terminal: `writeFile(syncCachePath(), …).catch(() => {})`,
+    // after the calls that made ~/.qqdocs on a first run were counted.
+    if let Some(entries) = &effects.sync_cache {
+        commands::ls::write_sync_cache(env, entries);
+    }
     // A closed pipe is ignored, as bun ignores it.
     let _ = std::io::stderr().write_all(effects.stderr.as_bytes());
     let mut stdout = std::io::stdout().lock();
@@ -119,9 +126,8 @@ fn finish(env: &Env, effects: &Effects, warns: bool, updates: Option<update_chec
         // `printUsageWarningIfNeeded(config.tier)`
         let _ = std::io::stderr().write_all(usage::warning(env).as_bytes());
     }
-    // The update notice, which bin/qqdocs.ts prints as the process exits. It
-    // is only ever kept for a terminal, where `Env::startup` hands back, so
-    // there the JavaScript prints it.
+    // The update notice, which updates.mjs prints as the process exits, on
+    // a terminal.
     if let Some(updates) = updates {
         updates.finish();
     }
