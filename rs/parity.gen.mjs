@@ -908,7 +908,8 @@ back("sync: first run, no ~/.qqdocs yet", ["sync"], "the TypeScript's two counts
 late("sync: one of the two calls fails", ["sync"], REPORTED, { mock: mock([rule("manage.recent_online_file", ok({ files: [planA] })), rule("manage.folder_list", rpcError("busy"))], [2]), racyCount: true });
 late("sync: a document without an id", ["sync"], "ids are text", { mock: syncMock([{ file_name: "no id" }], []) });
 late("sync: a root item without an address", ["sync"], REPORTED, { mock: syncMock([], [{ id: "item00000001", title: "no address" }]) });
-back("sync: a word after it", ["sync", "now"], YARGS, {});
+// Two calls at once, both refused: the stand-in settles which is answered first.
+back("sync: a word after it", ["sync", "now"], YARGS, { mock: mock([], [2]) });
 back("sync: the cache file is a directory", ["sync"], "the TypeScript reports that it cannot write", { mock: syncMock([planA], []), setup: ["mkdir -p <HOME>/.qqdocs/cache.json"], late: true });
 
 // ── what the service can answer instead ──────────────────────────────────────

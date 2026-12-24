@@ -8427,7 +8427,7 @@
         "TZ": "UTC",
         "LC_ALL": "en_US.UTF-8",
         "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
-        "QQDOCS_PARITY_MOCK": "{}"
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[],\"batches\":[2]}"
       },
       "setup": [
         "mkdir -p <HOME>/.qqdocs"
