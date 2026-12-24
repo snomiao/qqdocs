@@ -662,6 +662,250 @@ pub fn collapse_whitespace(text: &str) -> String {
     out
 }
 
+/// `summarizeText(text, maxLength)`. A cut in the middle of a character
+/// leaves half of it, which JavaScript prints as U+FFFD.
+pub fn summarize(text: &str, max: usize) -> String {
+    let normalized = collapse_whitespace(text);
+    if js_len(&normalized) <= max {
+        return normalized;
+    }
+    format!("{}...", js_cut(&normalized, max - 3))
+}
+
+/// `text.slice(0, end)` as it is printed, half a character as U+FFFD.
+pub fn js_cut(text: &str, end: usize) -> String {
+    match js_prefix(text, end) {
+        Some(prefix) => prefix.to_string(),
+        None => format!("{}\u{fffd}", js_prefix(text, end - 1).unwrap_or_default()),
+    }
+}
+
+/// What JavaScriptCore says of text its `JSON.parse` refuses (its
+/// LiteralParser in strict mode): `SyntaxError.message` without the
+/// `JSON Parse error: ` in front. Compared with bun's on generated text by
+/// the test below.
+pub fn complaint(text: &str) -> String {
+    let mut lexer = Lexer { text, at: 0, error: None };
+    let said = lexer.document().err().flatten();
+    // What the lexer found wrong goes before what the parser did.
+    lexer.error.or(said).unwrap_or_else(|| "Unable to parse JSON string".to_string())
+}
+
+#[derive(Clone, PartialEq)]
+enum Token {
+    String,
+    /// true, false, null, a number
+    Value,
+    Identifier(String),
+    /// One of `[ ] { } ( ) : , ; = .`
+    Sign(char),
+    End,
+    Error,
+}
+
+struct Lexer<'a> {
+    text: &'a str,
+    at: usize,
+    error: Option<String>,
+}
+
+type Complaint = Result<(), Option<String>>;
+
+impl Lexer<'_> {
+    fn rest(&self) -> &str {
+        &self.text[self.at..]
+    }
+
+    fn fail(&mut self, message: &str) -> Token {
+        self.error.get_or_insert_with(|| message.to_string());
+        Token::Error
+    }
+
+    fn next(&mut self) -> Token {
+        self.at += self.rest().len() - self.rest().trim_start_matches([' ', '\t', '\n', '\r']).len();
+        let Some(c) = self.rest().chars().next() else { return Token::End };
+        match c {
+            '[' | ']' | '{' | '}' | '(' | ')' | ':' | ',' | ';' | '=' | '.' => {
+                self.at += 1;
+                Token::Sign(c)
+            }
+            '"' => self.string(),
+            '\'' => self.fail("Single quotes (') are not allowed in JSON"),
+            '-' | '0'..='9' => self.number(),
+            'a'..='z' | 'A'..='Z' | '_' | '$' => {
+                for word in ["true", "false", "null"] {
+                    if self.rest().starts_with(word) {
+                        self.at += word.len();
+                        return Token::Value;
+                    }
+                }
+                let end = self.rest().find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '$')).unwrap_or(self.rest().len());
+                let word = self.rest()[..end].to_string();
+                self.at += end;
+                Token::Identifier(word)
+            }
+            c => {
+                // The first half of a character outside the basic plane.
+                let shown = if c.len_utf16() == 2 { '\u{fffd}' } else { c };
+                self.fail(&format!("Unrecognized token '{shown}'"))
+            }
+        }
+    }
+
+    fn string(&mut self) -> Token {
+        self.at += 1;
+        loop {
+            let Some(c) = self.rest().chars().next() else { return self.fail("Unterminated string") };
+            self.at += c.len_utf8();
+            match c {
+                '"' => return Token::String,
+                '\0'..='\u{1f}' => return self.fail("Unterminated string"),
+                '\\' => {
+                    let Some(escape) = self.rest().chars().next() else { return self.fail("Unterminated string") };
+                    self.at += escape.len_utf8();
+                    match escape {
+                        '"' | '\\' | '/' | 'b' | 'f' | 'n' | 'r' | 't' => {}
+                        'u' => {
+                            let mut digits = String::new();
+                            let mut units = 0;
+                            for c in self.rest().chars() {
+                                if units >= 4 {
+                                    break;
+                                }
+                                units += c.len_utf16();
+                                digits.push(if units > 4 { '\u{fffd}' } else { c });
+                            }
+                            if units < 4 {
+                                return self.fail("\\u must be followed by 4 hex digits");
+                            }
+                            if !digits.chars().all(|c| c.is_ascii_hexdigit()) {
+                                return self.fail(&format!("\"\\u{digits}\" is not a valid unicode escape"));
+                            }
+                            self.at += 4;
+                        }
+                        other => {
+                            let shown = if other.len_utf16() == 2 { '\u{fffd}' } else { other };
+                            return self.fail(&format!("Invalid escape character {shown}"));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn number(&mut self) -> Token {
+        let digits = |lexer: &mut Self| {
+            let count = lexer.rest().bytes().take_while(u8::is_ascii_digit).count();
+            lexer.at += count;
+            count
+        };
+        if self.rest().starts_with('-') {
+            self.at += 1;
+        }
+        if self.rest().starts_with('0') {
+            self.at += 1;
+        } else if digits(self) == 0 {
+            return self.fail("Invalid number");
+        }
+        if self.rest().starts_with('.') {
+            self.at += 1;
+            if digits(self) == 0 {
+                return self.fail("Invalid digits after decimal point");
+            }
+        }
+        if self.rest().starts_with(['e', 'E']) {
+            let number_ends = self.at;
+            self.at += 1;
+            if self.rest().starts_with(['+', '-']) {
+                self.at += 1;
+            }
+            if digits(self) == 0 {
+                // The number was the part before, and a word follows it.
+                self.at = number_ends;
+            }
+        }
+        Token::Value
+    }
+
+    fn document(&mut self) -> Complaint {
+        let first = self.next();
+        let after = self.expression(first)?;
+        // Anything left over is refused without a word.
+        if after == Token::End { Ok(()) } else { Err(None) }
+    }
+
+    /// One value that starts with this token; the token after it.
+    fn expression(&mut self, token: Token) -> Result<Token, Option<String>> {
+        let said = |words: &str| Err(Some(words.to_string()));
+        // The containers open around the current value.
+        let mut open: Vec<char> = Vec::new();
+        let mut token = token;
+        loop {
+            // A value begins.
+            token = match token {
+                Token::Sign('[') => match self.next() {
+                    Token::Sign(']') => self.next(),
+                    first => {
+                        open.push('[');
+                        token = first;
+                        continue;
+                    }
+                },
+                Token::Sign('{') => match self.next() {
+                    Token::String => {
+                        self.colon()?;
+                        open.push('{');
+                        token = self.next();
+                        continue;
+                    }
+                    Token::Sign('}') => self.next(),
+                    _ => return said("Expected '}'"),
+                },
+                Token::String | Token::Value => self.next(),
+                Token::Identifier(word) => return Err(Some(format!("Unexpected identifier \"{word}\""))),
+                Token::Sign(sign) => return Err(Some(format!("Unexpected token '{sign}'"))),
+                Token::End => return said("Unexpected EOF"),
+                Token::Error => return Err(None),
+            };
+            // A value has ended: close what ends here, or go on to the next.
+            loop {
+                match (open.last(), &token) {
+                    (None, _) => return Ok(token),
+                    (Some('['), Token::Sign(',')) => {
+                        token = self.next();
+                        if token == Token::Sign(']') {
+                            return said("Unexpected comma at the end of array expression");
+                        }
+                        break;
+                    }
+                    (Some('['), Token::Sign(']')) | (Some('{'), Token::Sign('}')) => {
+                        open.pop();
+                        token = self.next();
+                    }
+                    (Some('['), _) => return said("Expected ']'"),
+                    (Some(_), Token::Sign(',')) => {
+                        if self.next() != Token::String {
+                            return said("Property name must be a string literal");
+                        }
+                        self.colon()?;
+                        token = self.next();
+                        break;
+                    }
+                    (Some(_), _) => return said("Expected '}'"),
+                }
+            }
+        }
+    }
+
+    fn colon(&mut self) -> Complaint {
+        match self.next() {
+            Token::Sign(':') => Ok(()),
+            _ => Err(Some("Expected ':' before value in object property definition".to_string())),
+        }
+    }
+}
+
 /// `text.toLowerCase()` for text whose lower case is not in doubt: ASCII, and
 /// characters that have no case at all (Chinese, digits, punctuation). `None`
 /// for any other cased character, where JavaScript's tables decide.
@@ -687,6 +931,46 @@ pub fn js_compare(a: &str, b: &str) -> std::cmp::Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Text made of the pieces JSON is made of, whole and broken, put to
+    /// bun's JSON.parse and to `parse` and `complaint`. Where there is no bun
+    /// the test says so and passes; the parity job has one.
+    #[test]
+    fn refused_text_is_refused_in_the_runtimes_words() {
+        const PIECES: [&str; 58] = [
+            "{", "}", "[", "]", ":", ",", "\"a\"", "\"b\"", "\"", "1", "-", "0", "1.5", "1.", "2e", "3e+", "4e5", "true", "false", "null", "tru", "nulls", "undefined", "NaN", "'", "'x'", " ", "\n", "\t", "\\",
+            "\\n", "\\q", "\\u", "\\u12", "\\u0041", "\\u00g1", "<html>", "(", ")", ";", "=", ".", "+", "@", "/", "`", "é", "错误", "😀", "\u{a0}", "\u{feff}", "\u{1}", "x y", "_a$1", "\"a\":", "[1,2]", "{\"k\":[]}", "error: ",
+        ];
+        let mut seed = 20261224u64;
+        let mut random = |below: usize| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) as usize % below
+        };
+        let texts: Vec<String> = (0..40_000).map(|_| (0..1 + random(7)).map(|_| PIECES[random(PIECES.len())]).collect()).collect();
+        let script = "const texts = JSON.parse(await Bun.stdin.text()); const out = texts.map(t => { try { JSON.parse(t); return null } catch (e) { return e.message.toWellFormed() } }); await Bun.write(Bun.stdout, JSON.stringify(out));";
+        let child = std::process::Command::new("bun").args(["-e", script]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn();
+        let Ok(mut child) = child else {
+            eprintln!("no bun on PATH: not compared");
+            return;
+        };
+        let input = Json::Arr(texts.iter().map(|text| string(text)).collect()).compact();
+        std::io::Write::write_all(&mut child.stdin.take().unwrap(), input.as_bytes()).unwrap();
+        let output = child.wait_with_output().unwrap();
+        let Ok(Json::Arr(said)) = parse(&String::from_utf8(output.stdout).unwrap()) else { panic!("bun did not answer") };
+        assert_eq!(said.len(), texts.len());
+        let mut refused = 0;
+        for (text, said) in texts.iter().zip(&said) {
+            match said {
+                Json::Null => assert_ne!(parse(text), Err(ParseError::Syntax), "{text:?}"),
+                said => {
+                    refused += 1;
+                    assert_eq!(parse(text), Err(ParseError::Syntax), "{text:?}");
+                    assert_eq!(said.as_str(), Some(format!("JSON Parse error: {}", complaint(text)).as_str()), "{text:?}");
+                }
+            }
+        }
+        assert!(refused > 30_000, "{refused}");
+    }
 
     #[test]
     fn numbers_print_like_javascript() {

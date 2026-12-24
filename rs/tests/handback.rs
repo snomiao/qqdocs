@@ -92,12 +92,15 @@ fn usage_is_answered_by_the_binary() {
 }
 
 #[test]
-fn what_is_not_ported_reaches_the_javascript_with_its_arguments() {
+fn what_goes_back_reaches_the_javascript_with_its_arguments() {
     let sandbox = Sandbox::new("unported");
     let script = sandbox.package().join("bin/qqdocs.ts");
     for args in [
         // Starts the default browser: never run by a parity case.
         &["open", "dFzLAbBjFuBr"][..],
+        // The package here has no src/index.ts and no yargs, so the binary
+        // cannot know what the TypeScript would say: nothing that may fail
+        // with a report, and nothing of yargs's, is answered.
         &["create", "A title", "--type", "doc"],
         &["delete", "dFzLAbBjFuBr", "--confirm", "1234"],
         &["perm", "set", "dFzLAbBjFuBr", "link-read"],

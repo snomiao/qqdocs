@@ -14,8 +14,15 @@
 //!   line). There the failure has to be the same one, after the same
 //!   requests: `call_caught` says `Failed::Thrown` when it is, and makes the
 //!   retries the TypeScript makes before it gives up.
+//!
+//! The commands that change something use `change` instead. Once such a
+//! request has begun to leave this machine nothing may be handed back any
+//! more, as the JavaScript would send it again: `committed()` says so to the
+//! rest of the program, the retries are those of the TypeScript, and a
+//! failure is a `Fault` that says all the TypeScript's report says
+//! (src/spoken.rs prints it).
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 use crate::env::{Env, HandBack, Res};
@@ -26,8 +33,83 @@ pub struct Mcp {
     token: String,
     /// Successful `tools/call` requests: what `incrementUsage()` counts.
     calls: AtomicU32,
+    /// Those of them that are in usage.json already.
+    recorded: AtomicU32,
     #[cfg(feature = "net")]
     agent: ureq::Agent,
+}
+
+/// Set for good when the first request that may change something begins to
+/// leave this machine.
+static COMMITTED: AtomicBool = AtomicBool::new(false);
+
+/// Whether the invocation can no longer be handed back.
+pub fn committed() -> bool {
+    COMMITTED.load(Ordering::SeqCst)
+}
+
+/// Called as the first byte leaves (src/wire.rs), so that a bug that ends the
+/// program from then on does not hand back either.
+#[cfg(feature = "net")]
+pub fn commit() {
+    COMMITTED.store(true, Ordering::SeqCst);
+}
+
+/// The ways a call fails that the TypeScript reports, as src/spoken_table.rs
+/// names them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FaultKind {
+    /// A status that is not 2xx.
+    Http,
+    /// An answer that is not a JSON object.
+    Shape,
+    /// A JSON-RPC error.
+    Rpc,
+    /// An answer without a `result`.
+    NoResult,
+    /// A `result` that is null.
+    NullResult,
+    /// A tool's answer that is not JSON.
+    Text,
+    /// The connection was closed before an answer.
+    Dropped,
+    /// The connection was closed in the middle of an answer.
+    Cut,
+    /// Not the call's: the answer is null, and the command reads a property
+    /// of it.
+    Null,
+    /// `flowchart --perm` with a word that is no policy.
+    BadPolicy,
+    /// `import` waited as long as it was told to.
+    TimedOut,
+}
+
+/// A call that failed, or an answer a command fails on.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Fault {
+    /// Reported by the TypeScript: the kind, and the message where it
+    /// depends on the answer (the fixed ones are in src/spoken_table.rs).
+    Known(FaultKind, Option<String>),
+    /// Anything else (a redirect, five minutes of silence, a broken TLS
+    /// connection, …), in words of the binary's own.
+    Other(String),
+}
+
+/// What the TypeScript says of a closed connection.
+const DROPPED: &str = "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()";
+
+impl Fault {
+    /// `error.message`, where the TypeScript catches the error and prints it.
+    pub fn message(&self) -> String {
+        match self {
+            Fault::Known(_, Some(message)) => message.clone(),
+            Fault::Known(FaultKind::NoResult, None) => "undefined is not an object (evaluating 'j.structuredContent')".to_string(),
+            Fault::Known(FaultKind::NullResult, None) => "null is not an object (evaluating 'j.structuredContent')".to_string(),
+            Fault::Known(FaultKind::Dropped | FaultKind::Cut, None) => DROPPED.to_string(),
+            Fault::Known(kind, None) => format!("{kind:?}"),
+            Fault::Other(words) => words.clone(),
+        }
+    }
 }
 
 /// A call that gave no answer.
@@ -74,6 +156,7 @@ impl Mcp {
             url: env.endpoint.clone(),
             token,
             calls: AtomicU32::new(0),
+            recorded: AtomicU32::new(0),
             #[cfg(feature = "net")]
             agent: agent(),
         })
@@ -81,6 +164,17 @@ impl Mcp {
 
     pub fn calls(&self) -> u32 {
         self.calls.load(Ordering::SeqCst)
+    }
+
+    /// The calls made since this was asked last.
+    pub fn take_unrecorded(&self) -> u32 {
+        let calls = self.calls();
+        calls - self.recorded.swap(calls, Ordering::SeqCst)
+    }
+
+    /// The address requests go to.
+    pub fn url(&self) -> &str {
+        &self.url
     }
 
     /// `fetchWithRetry(url, init)`: the answer `mcpRequest` goes on with.
@@ -202,6 +296,114 @@ impl Mcp {
         })
     }
 
+    /// A call that may change something, with the retries of the TypeScript
+    /// (`again`: also after a connection that failed, its
+    /// `retryNetworkErrors`). `Err(HandBack)` only when nothing has been sent
+    /// by this or an earlier such call.
+    #[cfg(feature = "net")]
+    pub fn change(&self, tool: &str, args: Json, again: bool) -> Res<Result<Json, Fault>> {
+        let params = json::object([("name", json::string(tool)), ("arguments", args)]);
+        let body = json::object([("jsonrpc", json::string("2.0")), ("id", Json::Num(1.0)), ("method", json::string("tools/call")), ("params", params)]).compact();
+        let headers = [("Content-Type", "application/json"), ("Authorization", self.token.as_str())];
+        let answer = match send_change("POST", &self.url, &headers, body.as_bytes(), again)? {
+            Ok(answer) => answer,
+            Err(fault) => return Ok(Err(fault)),
+        };
+        Ok(self.changed(tool, answer))
+    }
+
+    /// `mcpRequest` and `mcpCall` from the answer on.
+    #[cfg(feature = "net")]
+    fn changed(&self, tool: &str, answer: Changed) -> Result<Json, Fault> {
+        use FaultKind::*;
+        let known = |kind, message: String| Err(Fault::Known(kind, Some(message)));
+        let unsupported = || Fault::Other("the answer holds text only JavaScript can hold".to_string());
+        let text = answer.body?;
+        let parsed = match json::parse(&text) {
+            Ok(parsed) => parsed,
+            // `parseJsonResponseBody`
+            Err(json::ParseError::Syntax) => Json::Null,
+            Err(json::ParseError::Unsupported) => return Err(unsupported()),
+        };
+        if !(200..300).contains(&answer.status) {
+            // `extractMcpErrorMessage(j) ?? body`
+            let said = match parsed.as_object().and_then(|payload| payload.get("error")) {
+                Some(error) => error_message(error).map(|said| js_text(said).ok_or_else(unsupported)).transpose()?,
+                None => None,
+            };
+            let said = said.unwrap_or(text);
+            let suffix = if said.is_empty() { String::new() } else { format!(": {}", json::summarize(&said, 160)) };
+            return known(Http, format!("MCP HTTP {} {}{suffix}", answer.status, answer.reason));
+        }
+        let Json::Obj(parsed) = parsed else {
+            let suffix = if text.is_empty() { String::new() } else { format!(": {}", json::summarize(&text, 160)) };
+            return known(Shape, format!("Invalid MCP response JSON{suffix}"));
+        };
+        if let Some(error) = parsed.get("error").filter(|error| error.truthy()) {
+            let said = match error_message(error) {
+                Some(said) => js_text(said).ok_or_else(unsupported)?,
+                None => error.compact(),
+            };
+            return known(Rpc, format!("MCP error: {said}"));
+        }
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let first = match parsed.get("result") {
+            None => return Err(Fault::Known(NoResult, None)),
+            Some(Json::Null) => return Err(Fault::Known(NullResult, None)),
+            Some(Json::Obj(result)) => {
+                if let Some(structured) = result.get("structuredContent") {
+                    return Ok(structured.clone());
+                }
+                match result.get("content") {
+                    Some(Json::Arr(items)) => items.first().cloned(),
+                    Some(Json::Obj(content)) => content.get("0").cloned(),
+                    _ => None,
+                }
+            }
+            Some(_) => None,
+        };
+        let text = match first.as_ref().and_then(Json::as_object).and_then(|first| first.get("text")) {
+            None | Some(Json::Null) => return Ok(Json::Obj(json::Object::new())),
+            Some(Json::Str(text)) => text.clone(),
+            Some(_) => return Err(Fault::Other("the answer's text is not text".to_string())),
+        };
+        match json::parse(&text) {
+            Ok(value) => Ok(value),
+            Err(json::ParseError::Syntax) => {
+                known(Text, format!("MCP tool \"{tool}\" returned non-JSON content: JSON Parse error: {}: {}", json::complaint(&text), json::summarize(&text, 160)))
+            }
+            Err(json::ParseError::Unsupported) => Err(unsupported()),
+        }
+    }
+
+    #[cfg(not(feature = "net"))]
+    pub fn change(&self, _tool: &str, _args: Json, _again: bool) -> Res<Result<Json, Fault>> {
+        let _ = (&self.url, &self.token);
+        Err(HandBack)
+    }
+
+    /// `uploadImportBytes(uploadUrl, bytes)`: a PUT to an address the service
+    /// named, tried again as every fetch is.
+    #[cfg(feature = "net")]
+    pub fn upload(&self, url: &str, bytes: &[u8]) -> Res<Result<(), Fault>> {
+        let answer = match send_change("PUT", url, &[], bytes, true)? {
+            Ok(answer) => answer,
+            Err(fault) => return Ok(Err(fault)),
+        };
+        if (200..300).contains(&answer.status) {
+            return Ok(Ok(()));
+        }
+        // `await res.text().catch(() => "")`
+        let body = answer.body.unwrap_or_default();
+        let suffix = if body.is_empty() { String::new() } else { format!(": {}", json::summarize(&body, 160)) };
+        Ok(Err(Fault::Known(FaultKind::Http, Some(format!("Import upload failed with {} {}{suffix}", answer.status, answer.reason)))))
+    }
+
+    #[cfg(not(feature = "net"))]
+    pub fn upload(&self, _url: &str, _bytes: &[u8]) -> Res<Result<(), Fault>> {
+        Err(HandBack)
+    }
+
     /// One POST: the status, and the body as text.
     #[cfg(feature = "net")]
     fn post(&self, body: &str) -> Res<Answer> {
@@ -232,6 +434,135 @@ impl Mcp {
         let _ = (&self.url, &self.token);
         Err(HandBack)
     }
+}
+
+/// `error?.data?.message ?? error?.message`
+#[cfg(feature = "net")]
+fn error_message(error: &Json) -> Option<&Json> {
+    let error = error.as_object()?;
+    let present = |value: &&Json| !matches!(value, Json::Null);
+    let of_data = error.get("data").and_then(Json::as_object).and_then(|data| data.get("message")).filter(present);
+    of_data.or_else(|| error.get("message").filter(present))
+}
+
+/// `${value}`: also of a list or an object. `None` where the object brings
+/// a `toString` of its own.
+pub fn js_text(value: &Json) -> Option<String> {
+    match value {
+        Json::Arr(items) => {
+            let parts: Option<Vec<String>> = items.iter().map(|item| if matches!(item, Json::Null) { Some(String::new()) } else { js_text(item) }).collect();
+            Some(parts?.join(","))
+        }
+        Json::Obj(object) if object.get("toString").is_some() || object.get("valueOf").is_some() => None,
+        Json::Obj(_) => Some("[object Object]".to_string()),
+        other => other.to_js_string(),
+    }
+}
+
+/// The answer to a request that may have changed something.
+#[cfg(feature = "net")]
+struct Changed {
+    status: u16,
+    reason: String,
+    /// `await res.text()`
+    body: Result<String, Fault>,
+}
+
+/// `fetchWithRetry(url, init, { retryNetworkErrors })` for a request that may
+/// change something. A connection of its own for every request: one the
+/// server has closed meanwhile would look like a request that failed.
+/// `Err(HandBack)` only while nothing at all has been sent.
+#[cfg(feature = "net")]
+fn send_change(method: &str, url: &str, headers: &[(&str, &str)], body: &[u8], again: bool) -> Res<Result<Changed, Fault>> {
+    use std::io::ErrorKind::*;
+    use ureq::unversioned::{resolver::DefaultResolver, transport::{Connector, DefaultConnector}};
+
+    let watch = crate::wire::Watch::default();
+    let config = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .proxy(None)
+        .user_agent(concat!("qqdocs/", env!("CARGO_PKG_VERSION")))
+        .max_idle_connections(0)
+        // bun gives up on a silent server after five minutes; an upload may
+        // take as long as it needs.
+        .timeout_connect(Some(Duration::from_secs(300)))
+        .timeout_recv_response(Some(Duration::from_secs(300)))
+        .timeout_recv_body(Some(Duration::from_secs(300)))
+        .build();
+    let agent = ureq::Agent::with_parts(config, DefaultConnector::default().chain(watch.clone()), DefaultResolver::default());
+    let mut attempt = 1;
+    loop {
+        *watch.seen() = Default::default();
+        let mut request = ureq::http::Request::builder().method(method).uri(url);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let outcome = match request.body(body) {
+            Ok(request) => agent.run(request),
+            Err(error) => Err(error.into()),
+        };
+        if !committed() {
+            // Nothing has left this machine.
+            return Err(HandBack);
+        }
+        let failed = |error: &ureq::Error| {
+            let closed = matches!(error, ureq::Error::Io(error) if matches!(error.kind(), UnexpectedEof | ConnectionReset | ConnectionAborted | BrokenPipe));
+            let seen = watch.seen();
+            match (closed && seen.sent, seen.answered()) {
+                (true, false) => Fault::Known(FaultKind::Dropped, None),
+                (true, true) => Fault::Known(FaultKind::Cut, None),
+                _ => Fault::Other(error.to_string()),
+            }
+        };
+        let mut response = match outcome {
+            Ok(response) => response,
+            Err(error) => {
+                if !again || attempt == MAX_ATTEMPTS {
+                    return Ok(Err(failed(&error)));
+                }
+                std::thread::sleep(change_delay(attempt, &[]));
+                attempt += 1;
+                continue;
+            }
+        };
+        let status = response.status().as_u16();
+        if RETRYABLE.contains(&status) && attempt < MAX_ATTEMPTS {
+            let retry_after: Vec<String> = response.headers().get_all("retry-after").iter().map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned()).collect();
+            std::thread::sleep(change_delay(attempt, &retry_after));
+            attempt += 1;
+            continue;
+        }
+        if !(200..300).contains(&status) && !(400..600).contains(&status) {
+            return Ok(Err(Fault::Other(format!("it answered with the status {status}"))));
+        }
+        let reason = watch.seen().reason();
+        // `res.text()`: bytes that are not UTF-8 become U+FFFD, a byte order
+        // mark goes.
+        let body = match response.body_mut().with_config().limit(MAX_BODY).read_to_vec() {
+            Ok(bytes) => {
+                let text = String::from_utf8_lossy(&bytes);
+                Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_string())
+            }
+            Err(error) => Err(failed(&error)),
+        };
+        return Ok(Ok(Changed { status, reason, body }));
+    }
+}
+
+/// `retry_delay`, for where there is no way back: a `Retry-After` in the
+/// form HTTP gives a date is waited for, and any other it cannot read counts
+/// as none.
+#[cfg(feature = "net")]
+fn change_delay(attempt: u32, retry_after: &[String]) -> Duration {
+    let seconds_until = |value: &str| {
+        let when = crate::clock::http_date_ms(json::js_trim(value))?;
+        Some(Duration::from_millis((when - crate::clock::now_ms()?).max(0.0) as u64))
+    };
+    retry_delay(attempt, retry_after)
+        .or_else(|| retry_after.first().and_then(|value| seconds_until(value)))
+        .or_else(|| retry_delay(attempt, &[]))
+        .unwrap_or_default()
 }
 
 /// `computeRetryDelayMs(attempt, { retryAfterHeader })`: the seconds the

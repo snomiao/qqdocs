@@ -15,7 +15,10 @@
 //    cases do not mark "handback" for this system.
 // 5. The crate's own tests (cargo test), which compare the zone data of the
 //    binary with bun's for every zone, and what it takes of project files
-//    with what bun reports.
+//    with what bun reports. And, on Linux and macOS, rs/src/spoken_table.rs
+//    is what rs/spoken.gen.mjs records of the TypeScript on this machine: the
+//    help pages, and how each command that changes something reports each
+//    failure.
 //
 // 3 and 4 run in parts, every part at once and beside 5: QQDOCS_PARITY_PARTS
 // parts each (3 on Windows, where a case takes longest, 2 elsewhere), case 1,
@@ -127,6 +130,7 @@ for (const [id, what, source] of [["part", "the cases", spec], ["tty", "the case
     runs.push(...both(`${id}-${part + 1}`, `${what}, part ${part + 1} of ${parts}`, { ...source, cases: source.cases.filter((_, index) => index % parts === part) }));
   }
 }
+if (!isWindows) runs.push(start("spoken", "what the binary says in the TypeScript's words (rs/spoken.gen.mjs --check)", process.execPath, ["rs/spoken.gen.mjs", "--check"]));
 runs.push(start("cargo-test", "cargo test", "cargo", ["test", "--release", "--manifest-path", path.join("rs", "Cargo.toml")]));
 
 const ended = await Promise.all(runs);

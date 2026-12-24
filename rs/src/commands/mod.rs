@@ -11,10 +11,18 @@
 //! calibrate` (the counter) and `sync` (the list of documents). There a
 //! failed write is an error the TypeScript reports, so it has to be known
 //! before anything is printed.
+//!
+//! The commands that change something on the service cannot be handed back
+//! once their request is out: change.rs says how they are run.
 
 pub mod canvas;
+pub mod change;
+pub mod documents;
+pub mod import;
 pub mod info;
 pub mod ls;
+pub mod nodes;
+pub mod pages;
 pub mod perm;
 pub mod raw;
 pub mod read;
@@ -43,6 +51,19 @@ pub enum Command {
     CanvasFind(canvas::FindArgs),
     Raw(raw::Args),
     Sync(sync::Args),
+    Rename(documents::Rename),
+    Copy(documents::Copy),
+    Delete(documents::Delete),
+    PermSet(documents::SetPolicy),
+    CanvasEdit(documents::Edit),
+    Create(documents::Create),
+    Flowchart(documents::Flowchart),
+    Import(import::Parsed),
+    SpaceCreate(nodes::Create),
+    SpaceNode(nodes::Node),
+    SpaceRemove(nodes::Remove),
+    SpaceMove(nodes::Move),
+    Page(pages::Args),
 }
 
 /// The command line, if Rust runs it itself.
@@ -54,6 +75,10 @@ pub fn parse(args: &[String]) -> Option<Command> {
     if args.iter().any(|arg| arg == "help") {
         return None;
     }
+    ported(args).or_else(|| pages::parse(args).map(Command::Page))
+}
+
+fn ported(args: &[String]) -> Option<Command> {
     let (command, rest) = args.split_first()?;
     match command.as_str() {
         "tools" => tools::parse(rest).map(Command::Tools),
@@ -65,6 +90,12 @@ pub fn parse(args: &[String]) -> Option<Command> {
         "usage" => usage::parse(rest).map(Command::Usage),
         "raw" => raw::parse(rest).map(Command::Raw),
         "sync" => sync::parse(rest).map(Command::Sync),
+        "rename" | "mv" => documents::parse_rename(rest).map(Command::Rename),
+        "cp" | "copy" => documents::parse_copy(rest).map(Command::Copy),
+        "delete" | "rm" => documents::parse_delete(rest).map(Command::Delete),
+        "create" => documents::parse_create(rest).map(Command::Create),
+        "flowchart" => documents::parse_flowchart(rest).map(Command::Flowchart),
+        "import" | "upload" => import::parse(rest).map(Command::Import),
         // Subcommands: the word after the command decides, nothing may stand
         // between the two.
         "perm" | "space" | "canvas" => {
@@ -75,6 +106,14 @@ pub fn parse(args: &[String]) -> Option<Command> {
                 ("space", "ls") => space::parse_ls(rest).map(Command::SpaceLs),
                 ("canvas", "read") => canvas::parse_read(rest).map(Command::CanvasRead),
                 ("canvas", "find") => canvas::parse_find(rest).map(Command::CanvasFind),
+                ("perm", "set") => documents::parse_set_policy(rest).map(Command::PermSet),
+                ("canvas", "edit") => documents::parse_edit(rest).map(Command::CanvasEdit),
+                ("space", "create") => nodes::parse_create(rest).map(Command::SpaceCreate),
+                ("space", "mkdir") => nodes::parse_mkdir(rest).map(Command::SpaceNode),
+                ("space", "mkdoc") => nodes::parse_mkdoc(rest).map(Command::SpaceNode),
+                ("space", "link") => nodes::parse_link(rest).map(Command::SpaceNode),
+                ("space", "rm") => nodes::parse_remove(rest).map(Command::SpaceRemove),
+                ("space", "move") => nodes::parse_move(rest).map(Command::SpaceMove),
                 _ => None,
             }
         }
@@ -97,8 +136,31 @@ impl Command {
             Command::SpaceLs(args) => online(env, |mcp, effects| space::ls(mcp, args, effects)),
             Command::CanvasRead(args) => online(env, |mcp, effects| canvas::read(mcp, args, effects)),
             Command::CanvasFind(args) => online(env, |mcp, effects| canvas::find(mcp, args, effects)),
-            Command::Raw(args) => online(env, |mcp, effects| raw::run(mcp, args, effects)),
+            Command::Raw(args) if args.only_reads() => online(env, |mcp, effects| raw::run(mcp, args, effects)),
+            Command::Raw(args) => changing(env, "raw", "raw", |changes| raw::change(changes, args)),
             Command::Sync(_) => online(env, |mcp, effects| sync::run(env, mcp, effects)),
+            Command::Rename(args) => changing(env, "rename", "rename", |changes| documents::rename(changes, args)),
+            Command::Copy(args) => changing(env, "cp", "cp", |changes| documents::copy(changes, args)),
+            Command::PermSet(args) => changing(env, "perm set", "perm-set", |changes| documents::set_permission(changes, args)),
+            Command::CanvasEdit(args) => changing(env, "canvas edit", "canvas-edit", |changes| documents::edit(changes, args)),
+            Command::Create(args) => changing(env, "create", args.id(), |changes| documents::create(changes, args)),
+            Command::Flowchart(args) if args.diagram()?.is_none() => documents::no_diagram(),
+            Command::Flowchart(args) => changing(env, "flowchart", "flowchart", |changes| documents::flowchart(changes, args)),
+            Command::Delete(args) => online(env, |mcp, effects| match documents::delete_check(env, mcp, args, effects)? {
+                Some((id, code)) => change::run(env, mcp, effects, "delete", "delete", |changes| documents::delete(changes, id, code)),
+                None => Ok(()),
+            }),
+            Command::Import(import::Parsed::ParentAlone) => {
+                let mut effects = Effects::default();
+                effects.log("--parent requires --space.");
+                Ok(effects)
+            }
+            Command::Import(import::Parsed::Import(args)) => changing(env, "import", args.id(), |changes| import::run(changes, args)),
+            Command::SpaceCreate(args) => changing(env, "space create", "space-create", |changes| nodes::create(changes, args)),
+            Command::SpaceNode(args) => changing(env, args.page, args.id, |changes| nodes::node(changes, args)),
+            Command::SpaceRemove(args) => changing(env, "space rm", "space-rm", |changes| nodes::remove(changes, args)),
+            Command::SpaceMove(args) => changing(env, "space move", "space-move", |changes| nodes::move_file(changes, args)),
+            Command::Page(args) => pages::run(args),
         }
     }
 }
@@ -114,6 +176,11 @@ pub struct Effects {
     pub remember: Option<read::Remember>,
     /// The entries of `ls` on a terminal, for ~/.qqdocs/cache.json.
     pub sync_cache: Option<Vec<Json>>,
+    /// The command failed: what is written after the output, and exit code
+    /// 1. yargs ends the program there, before the quota warning.
+    pub report: Option<crate::spoken::Report>,
+    /// yargs has answered and ended the program: no quota warning.
+    pub quiet: bool,
 }
 
 impl Effects {
@@ -134,8 +201,13 @@ fn online(env: &Env, command: impl FnOnce(&Mcp, &mut Effects) -> Res<()>) -> Res
     let mcp = Mcp::new(env)?;
     let mut effects = Effects::default();
     command(&mcp, &mut effects)?;
-    effects.calls = mcp.calls();
+    effects.calls = mcp.take_unrecorded();
     Ok(effects)
+}
+
+/// Runs a command that changes something: change.rs.
+fn changing(env: &Env, page: &'static str, id: &'static str, command: impl FnOnce(&mut change::Changes) -> change::Done<()>) -> Res<Effects> {
+    online(env, |mcp, effects| change::run(env, mcp, effects, page, id, command))
 }
 
 // ── helpers of src/index.ts ──────────────────────────────────────────────────
@@ -338,49 +410,65 @@ mod tests {
             &["canvas", "find", "x", "q"],
             &["raw", "get_content"],
             &["sync"],
-        ] {
-            assert!(taken(words), "{words:?}");
-        }
-        for words in [
-            &[][..],
-            // Starts the default browser.
-            &["open", "x"],
             // Everything that creates, changes or deletes.
             &["rename", "x", "t"],
             &["mv", "x", "t"],
             &["cp", "x"],
             &["copy", "x"],
             &["delete", "x"],
-            &["rm", "x"],
+            &["rm", "x", "-c", "1234"],
+            &["delete", "x", "--sha=1234"],
             &["import", "f.md"],
-            &["upload", "f.md"],
+            &["upload", "f.PDF", "--space", "s"],
             &["create", "t"],
             &["flowchart", "t", "--mermaid", "graph TD"],
             &["perm", "set", "x", "link-read"],
-            &["perm"],
-            &["space"],
             &["space", "create", "t"],
             &["space", "mkdir", "s", "t"],
             &["space", "mkdoc", "s", "t"],
             &["space", "link", "s", "t", "u"],
             &["space", "rm", "s", "n"],
             &["space", "move", "x", "s"],
-            &["canvas"],
             &["canvas", "edit", "x", "delete", "--id", "b"],
             &["raw", "manage.create_file"],
-            &["raw", "manage.delete_file"],
-            &["raw"],
-            // yargs's own.
+            // yargs's own pages, and the mistakes made most.
+            &[],
             &["--help"],
             &["-h"],
             &["--version"],
             &["completion"],
             &["usage", "--help"],
             &["usage", "calibrate", "--help"],
-            &["ls", "--version"],
-            &["--json", "ls"],
+            &["space", "ls", "-h"],
+            &["perm"],
+            &["raw"],
+            &["read", "x", "y"],
             &["LS"],
             &["unknown"],
+        ] {
+            assert!(taken(words), "{words:?}");
+        }
+        for words in [
+            // Starts the default browser.
+            &["open", "x"][..],
+            // Mistakes the TypeScript reports, or yargs in ways of its own.
+            &["canvas", "edit", "x", "delete"],
+            &["canvas", "edit", "x", "paint", "--content", "c"],
+            &["import", "f.zip"],
+            &["import", "dir/"],
+            &["create", "t", "--perm", "everyone"],
+            &["create", "t", "--type", "novel"],
+            &["delete", "x", "--confirm", "1", "--sha", "2"],
+            &["read", "x", "2"],
+            &["read", "x", "y", "y"],
+            &["read", "x", "read"],
+            &["sync", "--help"],
+            &["sync", "now"],
+            &["space", "--help", "list"],
+            &["ls", "--version"],
+            &["--json", "ls"],
+            &["unknown", "words"],
+            &["12"],
         ] {
             assert!(!taken(words), "{words:?}");
         }

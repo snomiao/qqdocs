@@ -13,6 +13,7 @@ mod js_fallback;
 mod json;
 mod mcp;
 mod project;
+mod spoken;
 // Update notices and `qqdocs upgrade` (README "Updates"). Unused here: its
 // `poll` and the `version_on_disk` it reads, for long-running processes,
 // which qqdocs has none of, and `TEMPLATE`, which names the template version
@@ -20,6 +21,8 @@ mod project;
 #[allow(dead_code)]
 mod update_check;
 mod usage;
+#[cfg(feature = "net")]
+mod wire;
 mod zone;
 
 use std::io::Write as _;
@@ -86,10 +89,13 @@ fn upgrade_args(rest: &[String]) -> bool {
 }
 
 /// Runs a ported command to its end, or returns for the invocation to be
-/// handed back. Nothing has been printed or written when it returns.
+/// handed back. Nothing has been printed or written when it returns, and no
+/// request that may change something has been sent.
 ///
 /// A bug in a ported command must not cost the user their command: a panic
-/// before the effects are carried out hands the invocation back too.
+/// before the effects are carried out hands the invocation back too, unless
+/// such a request is out. Then it would be sent again, and the command ends
+/// here whatever happened.
 fn run(command: &Command, warns: bool, updates: Option<update_check::Updates>) {
     let report = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
@@ -101,6 +107,10 @@ fn run(command: &Command, warns: bool, updates: Option<update_check::Updates>) {
     std::panic::set_hook(report);
     if let Ok(Ok((env, effects))) = outcome {
         finish(&env, &effects, warns, updates);
+    }
+    if mcp::committed() {
+        spoken::write(&spoken::unreported("the binary failed on the answer (a bug in qqdocs)"));
+        std::process::exit(1);
     }
 }
 
@@ -122,7 +132,10 @@ fn finish(env: &Env, effects: &Effects, warns: bool, updates: Option<update_chec
     let mut stdout = std::io::stdout().lock();
     let _ = stdout.write_all(effects.stdout.as_bytes()).and_then(|_| stdout.flush());
     drop(stdout);
-    if warns {
+    // A command that failed: yargs ends the program there.
+    if let Some(report) = &effects.report {
+        spoken::write(report);
+    } else if warns && !effects.quiet {
         // `printUsageWarningIfNeeded(config.tier)`
         let _ = std::io::stderr().write_all(usage::warning(env).as_bytes());
     }
@@ -131,7 +144,7 @@ fn finish(env: &Env, effects: &Effects, warns: bool, updates: Option<update_chec
     if let Some(updates) = updates {
         updates.finish();
     }
-    std::process::exit(0)
+    std::process::exit(i32::from(effects.report.is_some()))
 }
 
 #[cfg(test)]

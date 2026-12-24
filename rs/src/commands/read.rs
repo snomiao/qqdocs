@@ -30,6 +30,12 @@ pub struct Remember {
     info: Json,
 }
 
+impl Remember {
+    pub fn new(file_id: &str, content: &str, info: &Json) -> Remember {
+        Remember { file_id: file_id.to_string(), content: content.to_string(), info: info.clone() }
+    }
+}
+
 /// `DOC_CACHE_TTL_MS`: five minutes.
 const TTL_MS: f64 = 300_000.0;
 
@@ -98,7 +104,7 @@ fn load(env: &Env) -> Res<Option<Json>> {
 
 /// `getCachedDoc(fileId)`: the document's `info` and `content`, if it was
 /// read less than five minutes ago.
-fn cached(env: &Env, file_id: &str) -> Res<Option<(Option<Json>, String)>> {
+pub fn cached(env: &Env, file_id: &str) -> Res<Option<(Option<Json>, String)>> {
     let cache = match load(env)? {
         None => return Ok(None),
         Some(Json::Obj(cache)) => cache,

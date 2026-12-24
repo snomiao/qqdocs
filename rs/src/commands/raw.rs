@@ -1,12 +1,12 @@
-//! `qqdocs raw <tool> [--json '{...}']` (src/index.ts cmdRaw), for the tools
-//! that only read.
+//! `qqdocs raw <tool> [--json '{...}']` (src/index.ts cmdRaw).
 //!
-//! `raw` calls whatever tool it is given. A command runs here only if a
-//! failed call can be handed to the JavaScript, which then calls again; that
-//! is harmless for a tool that reads and not for one that creates or deletes.
-//! So Rust takes the tools the TypeScript itself uses for reading, by name,
-//! and every other tool stays in the JavaScript.
+//! `raw` calls whatever tool it is given. A failed call can be handed to the
+//! JavaScript, which then calls again, where the tool only reads: that holds
+//! for the tools the TypeScript itself uses for reading, known by name. Every
+//! other tool may create or delete, and is called as change.rs has it: once
+//! the request is out, a failure is reported here.
 
+use super::change::{Changes, Done, AGAIN};
 use super::Effects;
 use crate::args::{self, Kind, Opt, Spec};
 use crate::env::{HandBack, Res};
@@ -36,9 +36,22 @@ pub struct Args {
 pub fn parse(rest: &[String]) -> Option<Args> {
     let parsed = args::parse(rest, &Spec { options: &[Opt { long: "json", short: None, kind: Kind::Text }], flags: &[] })?;
     match parsed.positionals.as_slice() {
-        [tool] if READING_TOOLS.contains(&tool.as_str()) => Some(Args { tool: tool.clone(), json: parsed.value("json").unwrap_or("{}").to_string() }),
+        [tool] => Some(Args { tool: tool.clone(), json: parsed.value("json").unwrap_or("{}").to_string() }),
         _ => None,
     }
+}
+
+impl Args {
+    pub fn only_reads(&self) -> bool {
+        READING_TOOLS.contains(&self.tool.as_str())
+    }
+}
+
+pub fn change(changes: &mut Changes, args: &Args) -> Done<()> {
+    let Ok(call_args @ Json::Obj(_)) = json::parse(&args.json) else { return Err(HandBack.into()) };
+    let result = changes.call(1, &args.tool, call_args, AGAIN)?;
+    changes.log(&result.pretty());
+    Ok(())
 }
 
 pub fn run(mcp: &Mcp, args: &Args, effects: &mut Effects) -> Res<()> {
