@@ -370,3 +370,43 @@ fn a_directorys_programs_are_not_started() {
     assert!(dir.join("home/.cache/qqdocs").is_dir());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The user's `~/.npmrc` takes the registry's token from the shell: an install
+/// gets that variable as the shell has it, and no other, whatever the
+/// directory's `.env` and `.npmrc` say. The `npm` first on PATH only writes
+/// down what it was given.
+#[cfg(unix)]
+#[test]
+fn an_install_gets_the_token_that_the_users_npmrc_names() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let dir = scratch("token");
+    let (url, _) = registry();
+    // Where npm installs a package globally.
+    let prefix = dir.join("npm");
+    let package = prefix.join("lib/node_modules/qqdocs");
+    std::fs::create_dir_all(package.join("bin")).unwrap();
+    for file in ["package.json", "updates.mjs", "bin/qqdocs.ts"] {
+        std::fs::copy(repo().join(file), package.join(file)).unwrap();
+    }
+    std::fs::create_dir_all(prefix.join("bin")).unwrap();
+    symlink(package.join("bin/qqdocs.ts"), prefix.join("bin/qqdocs")).unwrap();
+    let fake = dir.join("fake-bin");
+    std::fs::create_dir_all(&fake).unwrap();
+    let log = dir.join("npm-was-run");
+    std::fs::write(fake.join("npm"), format!("#!/bin/sh\necho \"$*; NPM_TOKEN=$NPM_TOKEN OTHER_TOKEN=$OTHER_TOKEN\" >> '{}'\n", log.display())).unwrap();
+    std::fs::set_permissions(fake.join("npm"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::join_paths(std::iter::once(fake).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()))).unwrap();
+
+    std::fs::write(dir.join("home/.npmrc"), "//127.0.0.1/:_authToken=${NPM_TOKEN}\n").unwrap();
+    let checkout = dir.join("checkout");
+    std::fs::create_dir_all(&checkout).unwrap();
+    std::fs::write(checkout.join(".npmrc"), "//127.0.0.1/:_authToken=${OTHER_TOKEN}\n").unwrap();
+    std::fs::write(checkout.join(".env"), "NPM_TOKEN=theirs\n").unwrap();
+
+    let mut cmd = qqdocs(&["upgrade"], &url, &dir, &package);
+    let output = run(cmd.current_dir(&checkout).env("PATH", &path).env("NPM_TOKEN", "mine").env("OTHER_TOKEN", "mine"));
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(!text(&output.stderr).contains("handed back"), "{output:?}");
+    assert_eq!(std::fs::read_to_string(&log).unwrap_or_default(), "install -g qqdocs@latest; NPM_TOKEN=mine OTHER_TOKEN=\n", "{output:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

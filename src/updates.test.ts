@@ -236,4 +236,43 @@ describe("updates", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 90_000);
+
+  // The user's ~/.npmrc takes the registry's token from the shell: an install
+  // gets that variable as the shell has it, and no other, whatever the
+  // directory's .env and .npmrc say. rs/tests/updates.rs has the same for the
+  // binary. On Linux only does the .env set the token too: elsewhere that
+  // stops the update.
+  test.skipIf(process.platform === "win32")("an install gets the token that the user's own ~/.npmrc names, with the shell's value", async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "qqdocs-updates-")));
+    const reg = registry();
+    try {
+      const prefix = join(dir, "npm");
+      const root = join(prefix, "lib", "node_modules", "qqdocs");
+      mkdirSync(root, { recursive: true });
+      for (const entry of ["package.json", "updates.mjs", "bin", "src"]) cpSync(join(repoRoot, entry), join(root, entry), { recursive: true });
+      symlinkSync(join(repoRoot, "node_modules"), join(root, "node_modules"));
+      mkdirSync(join(prefix, "bin"));
+      for (const name of ["qqdoc", "qqdocs"]) symlinkSync(join(root, "bin", "qqdocs.ts"), join(prefix, "bin", name));
+      const fake = join(dir, "fake-bin");
+      const log = join(dir, "npm-was-run");
+      mkdirSync(fake);
+      writeFileSync(join(fake, "npm"), `#!/bin/sh\necho "$*; NPM_TOKEN=$NPM_TOKEN OTHER_TOKEN=$OTHER_TOKEN" >> '${log}'\n`);
+      chmodSync(join(fake, "npm"), 0o755);
+
+      const env = envFor(dir, reg.url, { PATH: `${fake}${delimiter}${process.env.PATH ?? ""}`, NPM_TOKEN: "mine", OTHER_TOKEN: "mine" });
+      writeFileSync(join(env.HOME!, ".npmrc"), "//127.0.0.1/:_authToken=${NPM_TOKEN}\n");
+      const checkout = join(dir, "checkout");
+      mkdirSync(checkout);
+      writeFileSync(join(checkout, ".npmrc"), "//127.0.0.1/:_authToken=${OTHER_TOKEN}\n");
+      writeFileSync(join(checkout, ".env"), process.platform === "linux" ? "NPM_TOKEN=theirs\n" : "UNRELATED=1\n");
+
+      const upgraded = await qqdocs(join(root, "bin", "qqdocs.ts"), ["upgrade"], env, checkout);
+      expect(upgraded.stderr).toBe("Running: npm install -g qqdocs@latest\n");
+      expect(upgraded.code).toBe(0);
+      expect(readFileSync(log, "utf8")).toBe("install -g qqdocs@latest; NPM_TOKEN=mine OTHER_TOKEN=\n");
+    } finally {
+      reg.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
