@@ -42,13 +42,15 @@
 //
 // A case says who is expected to answer it:
 //   add(...)   Rust answers.
-//   back(...)  Rust hands it back at once: a command or a spelling that is
-//              yargs's to answer, a command that is not ported, a state of
-//              the machine Rust does not reproduce.
+//   back(...)  Rust hands it back at once: a spelling that is yargs's to
+//              answer, a state of the machine Rust does not reproduce.
 //   late(...)  Rust hands it back after the service answered with something
 //              the TypeScript reports in bun's own words (an HTTP error, a
 //              JSON-RPC error, a missing field). The JavaScript then asks
 //              again, so these compare which requests were made, not how many.
+//              Only before a request that changes something: from then on the
+//              binary reports what goes wrong itself, in the TypeScript's
+//              words (rs/src/spoken.rs), and every request is compared.
 //
 // The cases whose names start with `x ` were written by the independent
 // verification of this port (they found the word `help`, numbers that lie
@@ -70,6 +72,7 @@
 //
 // No case runs `open`: it starts the default browser.
 
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -134,7 +137,7 @@ const sources = [];
 
 function make(name, args, o) {
   if (!o.tty) sources.push({ name, args, o });
-  const env = { TZ: "UTC", TENCENT_DOCS_TOKEN: TOKEN, QQDOCS_PARITY_MOCK: JSON.stringify(o.mock ?? {}), ...(o.env || {}) };
+  const env = { TZ: "UTC", LC_ALL: "en_US.UTF-8", TENCENT_DOCS_TOKEN: TOKEN, QQDOCS_PARITY_MOCK: JSON.stringify(o.mock ?? {}), ...(o.env || {}) };
   // null: the variable is not set at all.
   for (const key of Object.keys(env)) if (env[key] === null) delete env[key];
   const setup = [];
@@ -149,6 +152,10 @@ function make(name, args, o) {
   // by the binary on Linux and macOS (unless its own marks say otherwise for
   // macOS) and handed back on Windows.
   const handback = typeof o.handback === "string" ? o.handback : { ...(o.handback || {}), win32: WINDOWS };
+  // bun reports a connection that failed with the address asked, and the
+  // stand-in listens on a free port, another one in each run.
+  const fails = (o.mock?.rules ?? []).some(({ replies }) => replies.some((reply) => reply.drop || reply.raw || reply.headers?.["content-length"] || reply.headers?.location));
+  const normalize = [...(o.normalize || []), ...(fails ? [['"http://127\\.0\\.0\\.1:\\d+/openapi/mcp"', '"<STAND-IN>/openapi/mcp"'], ['"http://127\\.0\\.0\\.1:\\d+/upload/', '"<UPLOADS>/upload/']] : [])];
   const skip = { ...(o.skip || {}) };
   if (setup.some((line) => /(^|[;&|] *)ln -s /.test(line))) skip.win32 = SYMLINK;
   if (o.tty) skip.win32 = TERMINAL;
@@ -159,8 +166,8 @@ function make(name, args, o) {
     env,
     ...(o.files ? { files: o.files } : {}),
     setup,
-    after: [o.late ? DISTINCT_REQUESTS : REQUESTS, ...(o.racyCount || o.noHome ? [] : [HOME_STATE]), ...(o.after || [])],
-    ...(o.normalize ? { normalize: o.normalize } : {}),
+    after: [o.requests ?? (o.late ? DISTINCT_REQUESTS : REQUESTS), ...(o.racyCount || o.noHome ? [] : [HOME_STATE]), ...(o.after || [])],
+    ...(normalize.length ? { normalize } : {}),
     ...(o.timeout ? { timeout: o.timeout } : {}),
     handback,
     ...(Object.keys(skip).length ? { skip } : {}),
@@ -171,7 +178,6 @@ const back = (name, args, why, o = {}) => cases.push(make(name, args, { ...o, ha
 const late = (name, args, why, o = {}) => cases.push(make(name, args, { ...o, handback: why, late: true }));
 
 const YARGS = "yargs answers this";
-const NOT_PORTED = "not ported: stays in the JavaScript";
 const REPORTED = "the TypeScript reports this error in bun's words";
 const HELP = "yargs prints the command's help when the last word is help; the word anywhere on the line is left to it";
 const PROJECT = "bun reads package.json, tsconfig.json and jsconfig.json of the current directory and of those above it, and reports on this one";
@@ -242,7 +248,7 @@ late("tools: a description with accented capitals, when there is a pattern", ["t
   mock: tools([{ name: "t", description: "Ünïcode X" }]),
 });
 add("tools: a description with accented capitals, when there is no pattern", ["tools"], { mock: tools([{ name: "t", description: "Ünïcode X" }]) });
-back("tools: two patterns", ["tools", "a", "b"], YARGS, { mock: tools(toolList) });
+add("tools: two patterns", ["tools", "a", "b"], { mock: tools(toolList) });
 back("tools: an option it does not have", ["tools", "--json"], YARGS, { mock: tools(toolList) });
 back("tools: a pattern that starts with a dash", ["tools", "-x"], YARGS, { mock: tools(toolList) });
 back("tools: an empty pattern", ["tools", ""], "an empty argument is left to yargs", { mock: tools(toolList) });
@@ -520,16 +526,16 @@ for (const [what, args] of [
   ["--json=true", ["ls", "--json=true"]],
   ["--json true", ["ls", "--json", "true"]],
   ["--json twice", ["ls", "--json", "--json"]],
-  ["two folders", ["ls", "a", "b"]],
   ["an unknown option", ["ls", "--all"]],
-  ["--help", ["ls", "--help"]],
-  ["-h", ["ls", "-h"]],
   ["options before the command", ["--json", "ls"]],
   ["a double dash", ["ls", "--", "root"]],
   ["grouped short options", ["ls", "-dn", "3"]],
 ]) {
   back(`ls: ${what}`, args, YARGS, { mock: mock([recent([planA]), folderList({ list: folderItems })]) });
 }
+add("ls: two folders", ["ls", "a", "b"]);
+add("ls: --help", ["ls", "--help"]);
+add("ls: -h", ["ls", "-h"]);
 
 // ── search ───────────────────────────────────────────────────────────────────
 
@@ -564,11 +570,11 @@ late("search: a hit that is null", ["search", "x"], REPORTED, { mock: mock(found
 late("search: a list that is not a list", ["search", "x"], "the TypeScript iterates whatever it got", { mock: mock(rule("manage.search_file", ok({ list: { a: 1 } }))) });
 late("search: an answer that is null", ["search", "x"], REPORTED, { mock: mock(rule("manage.search_file", ok(null))) });
 late("search: a title that is an object", ["search", "x"], "JavaScript's own text for an object", { mock: mock(found([{ title: { a: 1 }, url: "u" }])) });
-back("search: without a query", ["search"], YARGS, { mock: mock(found(hits)) });
-back("search: two queries", ["search", "a", "b"], YARGS, { mock: mock(found(hits)) });
+add("search: without a query", ["search"], { mock: mock(found(hits)) });
+add("search: two queries", ["search", "a", "b"], { mock: mock(found(hits)) });
 back("search: a query that starts with a dash", ["search", "-5"], YARGS, { mock: mock(found(hits)) });
 back("search: --json=false", ["search", "x", "--json=false"], YARGS, { mock: mock(found(hits)) });
-back("search: --help", ["search", "--help"], YARGS, { mock: mock(found(hits)) });
+add("search: --help", ["search", "--help"], { mock: mock(found(hits)) });
 
 // ── read ─────────────────────────────────────────────────────────────────────
 
@@ -691,8 +697,8 @@ late("read: the connection of the info call is closed", ["read", ID], NOT_REPROD
 late("read: the content call is answered 503 once", ["read", ID], "a status the TypeScript retries; Rust leaves the retrying to it", {
   mock: mock([info(docInfo), rule("get_content", [http(503, 0), ok({ content: BODY })])], [2]),
 });
-back("read: without a document", ["read"], YARGS, { mock: readMock() });
-back("read: two documents", ["read", ID, "x"], YARGS, { mock: readMock() });
+add("read: without a document", ["read"], { mock: readMock() });
+add("read: two documents", ["read", ID, "x"], { mock: readMock() });
 back("read: --json, which it does not have", ["read", ID, "--json"], YARGS, { mock: readMock() });
 
 // ── info ─────────────────────────────────────────────────────────────────────
@@ -729,7 +735,7 @@ add("info: is counted", ["info", ID], { mock: mock(info(fullInfo)), home: { ".qq
 late("info: an answer that is a list", ["info", ID], "the TypeScript prints its entries; not reproduced", { mock: mock(info([1, "two"])) });
 late("info: an answer that is null", ["info", ID], REPORTED, { mock: mock(rule("manage.query_file_info", ok(null))) });
 late("info: no document of that title", ["info", "nothing here"], REPORTED, { mock: mock(found([])) });
-back("info: without a document", ["info"], YARGS, { mock: mock(info(fullInfo)) });
+add("info: without a document", ["info"], { mock: mock(info(fullInfo)) });
 back("info: --json=1", ["info", ID, "--json=1"], YARGS, { mock: mock(info(fullInfo)) });
 
 // ── perm get ─────────────────────────────────────────────────────────────────
@@ -747,9 +753,9 @@ late("perm get: an answer that is null", ["perm", "get", ID], REPORTED, { mock: 
 late("perm get: an answer that is a list", ["perm", "get", ID], "the TypeScript spreads whatever it got", { mock: mock(privilege([1])) });
 late("perm get: a policy that is a list", ["perm", "get", ID], "JavaScript's own text for a list", { mock: mock(privilege({ policy: [2] })) });
 late("perm get: a policy named like a member of every JavaScript object", ["perm", "get", ID], "the label lookup finds Object.prototype's", { mock: mock(privilege({ policy: "constructor" })) });
-back("perm get: without a document", ["perm", "get"], YARGS, {});
-back("perm get: two documents", ["perm", "get", ID, "x"], YARGS, {});
-back("perm: without a subcommand", ["perm"], YARGS, {});
+add("perm get: without a document", ["perm", "get"]);
+add("perm get: two documents", ["perm", "get", ID, "x"]);
+add("perm: without a subcommand", ["perm"]);
 back("perm: an option before the subcommand", ["perm", "--help", "get", ID], YARGS, {});
 
 // ── space list, space ls ─────────────────────────────────────────────────────
@@ -778,10 +784,10 @@ late("space list: an answer that is null", ["space", "list"], REPORTED, { mock: 
 late("space list: a space that is null", ["space", "list"], REPORTED, { mock: mock(spaceList({ spaces: [null] })) });
 late("space list: spaces that are not a list", ["space", "list"], "the TypeScript iterates whatever it got", { mock: mock(spaceList({ spaces: { a: 1 } })) });
 back("space list: a scope that does not exist", ["space", "list", "--scope", "everyone"], YARGS, {});
-back("space list: a word after it", ["space", "list", "mine"], YARGS, {});
+add("space list: a word after it", ["space", "list", "mine"]);
 back("space list: an option between the two words", ["space", "--page", "1", "list"], YARGS, {});
 back("space list: --no-asc", ["space", "list", "--no-asc"], YARGS, {});
-back("space: without a subcommand", ["space"], YARGS, {});
+add("space: without a subcommand", ["space"]);
 
 const nodes = [
   { node_id: "node0001", title: "Folder", node_type: "wiki_folder", has_child: true },
@@ -804,7 +810,7 @@ add("space ls: a space id that looks like a number", ["space", "ls", "12345"], {
 late("space ls: a node without a type", ["space", "ls", "space000001"], REPORTED, { mock: mock(spaceNodes({ children: [{ node_id: "n", title: "t" }] })) });
 late("space ls: a document type that is not text", ["space", "ls", "space000001"], REPORTED, { mock: mock(spaceNodes({ children: [{ node_id: "n", title: "t", node_type: "wiki_file", doc_type: 5 }] })) });
 late("space ls: an answer that is null", ["space", "ls", "space000001"], REPORTED, { mock: mock(rule("query_space_node", ok(null))) });
-back("space ls: without a space", ["space", "ls"], YARGS, {});
+add("space ls: without a space", ["space", "ls"]);
 back("space ls: --parent without a value", ["space", "ls", "space000001", "--parent"], YARGS, {});
 back("space ls: an empty --parent", ["space", "ls", "space000001", "--parent="], "an empty value is left to yargs", { mock: mock(spaceNodes({ children: [] })) });
 
@@ -839,10 +845,10 @@ late("canvas read: --all with a token that is not text", ["canvas", "read", ID, 
   mock: mock([rule("smartcanvas.read", ok({ content: "b" }), { next_token: 5 }), canvas({ content: "a", next_token: 5 })]),
 });
 late("canvas read: an answer that is null", ["canvas", "read", ID], REPORTED, { mock: mock(rule("smartcanvas.read", ok(null))) });
-back("canvas read: without a document", ["canvas", "read"], YARGS, {});
+add("canvas read: without a document", ["canvas", "read"]);
 back("canvas read: --size with text", ["canvas", "read", ID, "--size", "big"], YARGS, {});
 back("canvas read: --all=true", ["canvas", "read", ID, "--all=true"], YARGS, {});
-back("canvas: without a subcommand", ["canvas"], YARGS, {});
+add("canvas: without a subcommand", ["canvas"]);
 
 const blocks = (answer) => rule("smartcanvas.find", ok(answer));
 add("canvas find: each block with its id, a blank line between", ["canvas", "find", ID, "needle"], {
@@ -857,7 +863,7 @@ add("canvas find: an answer without blocks", ["canvas", "find", ID, "x"], { mock
 add("canvas find: by address", ["canvas", "find", "https://docs.qq.com/aio/DZEZ6TEFiQmpGdUJy", "x"], { mock: mock(blocks({ blocks: [] })) });
 late("canvas find: content that is not text", ["canvas", "find", ID, "x"], "what console.log makes of it is bun's", { mock: mock(blocks({ blocks: [{ id: "b", content: 5 }] })) });
 late("canvas find: blocks that are not a list", ["canvas", "find", ID, "x"], REPORTED, { mock: mock(blocks({ blocks: "abc" })) });
-back("canvas find: without a query", ["canvas", "find", ID], YARGS, {});
+add("canvas find: without a query", ["canvas", "find", ID]);
 
 // ── raw, for tools that read ─────────────────────────────────────────────────
 
@@ -875,10 +881,10 @@ late("raw: the service reports an error", ["raw", "get_content", "--json", '{"fi
 back("raw: arguments that are not a JSON object", ["raw", "get_content", "--json", "[1]"], REPORTED, { mock: mock(content("x")) });
 back("raw: arguments that are not JSON", ["raw", "get_content", "--json", "{file_id:1}"], REPORTED, { mock: mock(content("x")) });
 back("raw: arguments in quotes", ["raw", "get_content", "--json", '"{}"'], YARGS, { mock: mock(content("x")) });
-back("raw: a tool that creates", ["raw", "manage.create_file", "--json", '{"title":"x","file_type":"doc"}'], "raw is ported for the tools that read only; a call that changes something is not repeated by a hand-back", {});
-back("raw: a tool that deletes", ["raw", "manage.delete_file", "--json", '{"file_id":"x"}'], "raw is ported for the tools that read only; a call that changes something is not repeated by a hand-back", {});
-back("raw: a tool nobody knows", ["raw", "some.future_tool"], "raw is ported for the tools that read only; a call that changes something is not repeated by a hand-back", {});
-back("raw: without a tool", ["raw"], YARGS, {});
+add("raw: a tool that creates", ["raw", "manage.create_file", "--json", '{"title":"x","file_type":"doc"}']);
+add("raw: a tool that deletes", ["raw", "manage.delete_file", "--json", '{"file_id":"x"}']);
+add("raw: a tool nobody knows", ["raw", "some.future_tool"]);
+add("raw: without a tool", ["raw"]);
 back("raw: --json twice", ["raw", "get_content", "--json", "{}", "--json", "{}"], YARGS, { mock: mock(content("x")) });
 
 // ── sync ─────────────────────────────────────────────────────────────────────
@@ -902,7 +908,8 @@ back("sync: first run, no ~/.qqdocs yet", ["sync"], "the TypeScript's two counts
 late("sync: one of the two calls fails", ["sync"], REPORTED, { mock: mock([rule("manage.recent_online_file", ok({ files: [planA] })), rule("manage.folder_list", rpcError("busy"))], [2]), racyCount: true });
 late("sync: a document without an id", ["sync"], "ids are text", { mock: syncMock([{ file_name: "no id" }], []) });
 late("sync: a root item without an address", ["sync"], REPORTED, { mock: syncMock([], [{ id: "item00000001", title: "no address" }]) });
-back("sync: a word after it", ["sync", "now"], YARGS, {});
+// Two calls at once, both refused: the stand-in settles which is answered first.
+back("sync: a word after it", ["sync", "now"], YARGS, { mock: mock([], [2]) });
 back("sync: the cache file is a directory", ["sync"], "the TypeScript reports that it cannot write", { mock: syncMock([planA], []), setup: ["mkdir -p <HOME>/.qqdocs/cache.json"], late: true });
 
 // ── what the service can answer instead ──────────────────────────────────────
@@ -985,7 +992,7 @@ back("usage: TZ that names no zone", ["usage"], ZONE, { env: { TZ: "Mars/Olympus
 back("usage: TZ with a colon in front", ["usage"], ZONE, { env: { TZ: ":Asia/Tokyo" }, home: { ".qqdocs/usage.json": usageAt(5) } });
 back("usage: a tier that does not exist", ["usage", "--tier", "gold"], YARGS, {});
 back("usage: a word after it", ["usage", "today"], YARGS, {});
-back("usage: --help", ["usage", "--help"], YARGS, {});
+add("usage: --help", ["usage", "--help"]);
 for (const [what, yaml] of [
   ["a quoted tier", 'tier: "member"\n'],
   ["a tier that is not one of the three", "tier: gold\n"],
@@ -1104,29 +1111,25 @@ add("machine: LANG is Chinese", ["ls"], { mock: lsMock, env: { LANG: "zh_CN.UTF-
 
 // ── what yargs answers ───────────────────────────────────────────────────────
 
-back("cli: no command", [], YARGS, {});
-back("cli: --help", ["--help"], YARGS, {});
-back("cli: -h", ["-h"], YARGS, {});
-back("cli: --version", ["--version"], YARGS, {});
-back("cli: an unknown command", ["frobnicate"], YARGS, {});
-back("cli: completion", ["completion"], YARGS, {});
-back("cli: a command in capitals", ["LS"], YARGS, { mock: lsMock });
-back("cli: tools --help", ["tools", "--help"], YARGS, {});
+add("cli: no command", []);
+add("cli: --help", ["--help"]);
+add("cli: -h", ["-h"]);
+add("cli: --version", ["--version"]);
+add("cli: an unknown command", ["frobnicate"]);
+add("cli: completion", ["completion"]);
+add("cli: a command in capitals", ["LS"], { mock: lsMock });
+add("cli: tools --help", ["tools", "--help"]);
 back("cli: --version after a command", ["usage", "--version"], YARGS, {});
 
-// ── commands that stay in the JavaScript ─────────────────────────────────────
-// The stand-in has no rule for their tools, so each ends with the same
-// reported error on both sides; the point is that the binary hands them back.
+// ── commands without a rule at the stand-in ──────────────────────────────────
+// The stand-in refuses their tools, so each ends with the same reported
+// error on both sides.
 
 for (const args of [
   ["rename", ID, "New title"],
   ["mv", ID, "New title"],
   ["cp", ID],
   ["copy", ID, "--title", "Copy"],
-  ["delete", ID],
-  ["rm", ID, "--confirm", "1234"],
-  ["import", "missing.md"],
-  ["upload", "missing.docx"],
   ["perm", "set", ID, "link-read"],
   ["space", "create", "A space"],
   ["space", "mkdir", "space000001", "Folder"],
@@ -1139,7 +1142,459 @@ for (const args of [
   ["flowchart", "A chart"],
   ["create", "A document"],
 ]) {
-  back(`not ported: ${args.join(" ")}`, args, NOT_PORTED, {});
+  add(`refused: ${args.join(" ")}`, args, {});
+}
+
+// ── commands that change something ───────────────────────────────────────────
+// Every one of these compares the exact list of requests, in order, as the
+// stand-in received it (REQUESTS): a change must go out as often as the
+// TypeScript sends it, and never again because the binary handed back. The
+// ones marked `back` go back before the first such request; the list shows
+// that too, as the JavaScript then sends everything once. There is no `late`
+// here: once such a request is out, the binary may not hand back at all, and
+// a case that did would show the request twice.
+
+{
+  const SECOND = "dSecondDocId1";
+  const refused = { error: { code: -32000, message: "no permission" } };
+  const renamed = (reply = ok({ title: "New title", trace_id: "trace-1" })) => rule("manage.rename_file_title", reply);
+  const copied = (reply = ok({ id: "copy00000001", title: "Copy of Plan A", url: "https://docs.qq.com/doc/Copy" })) => rule("manage.copy_file", reply);
+  const created = { file_id: "newdoc000001", title: "A document", url: "https://docs.qq.com/doc/New", trace_id: "t" };
+  const asFile = (reply = ok(created)) => rule("manage.create_file", reply);
+  const asCanvas = (reply = ok(created)) => rule("create_smartcanvas_by_mdx", reply);
+  const policyIs = (reply = ok({ file_id: created.file_id, policy: 0 })) => rule("manage.get_privilege", reply);
+  const policySet = (reply = ok({ file_id: ID, policy: 2, trace_id: "t2" })) => rule("manage.set_privilege", reply);
+  const nodeMade = (reply = ok({ node_info: { node_id: "node0001", title: "Folder", node_type: "wiki_folder" }, trace_id: "t3" })) => rule("create_space_node", reply);
+  const edited = (reply = ok({ trace_id: "t4", blocks: [{ id: "b1" }], count: 2 })) => rule("smartcanvas.edit", reply);
+  const moved = (reply = ok({ trace_id: "t5" })) => rule("manage.move_file_to_space", reply);
+  const byTitle = rule("manage.search_file", ok({ list: [{ file_id: SECOND, title: "Second plan", url: "u" }, { file_id: planA.file_id, title: "Plan A", url: "u" }] }));
+  const counted = { ".qqdocs/usage.json": usageAt(12) };
+  const nearlyUsedUp = { ".qqdocs/usage.json": usageAt(95) };
+
+  // What the service can say to a single changing call, whichever it is. The
+  // list of requests is in every case.
+  const answers = [
+    ["refused by the service", refused],
+    ["refused, with the reason in data", { error: { message: "outer", data: { message: "inner reason" } } }],
+    ["refused without a message", { error: { code: 7, why: ["a", 1.0] } }],
+    ["refused with a message that is a list", { error: { message: ["a", null, [1, { b: 1 }]] } }],
+    ["refused with a message that is an object", { error: { message: { a: 1 } } }],
+    ["refused with text for an error", { error: "plain text" }],
+    ["refused with a null message", { error: { message: null, data: null } }],
+    ["refused with a message of several lines", { error: { message: "first line\nsecond  line\n\n\tthird 行" } }],
+    ["refused with an empty message", { error: { message: "" } }],
+    ["HTTP 401 with a JSON-RPC error", raw('{"jsonrpc":"2.0","id":1,"error":{"message":"token  expired\\nsign in again"}}', 401)],
+    ["HTTP 400 with text", http(400, undefined, "bad  request\nfrom <nginx>")],
+    ["HTTP 403 without a body", http(403)],
+    ["HTTP 404 with a long page", http(404, undefined, `<html>${"很长的页面 ".repeat(60)}</html>`)],
+    ["HTTP 418 with words of its own", { status: 418, reason: "Not A Coffee Machine", body: "" }],
+    ["HTTP 500 to all four attempts", http(500, 0, "down")],
+    ["HTTP 503 twice, then the answer", [http(503, 0), http(429, 0), ok({ title: "after all" })]],
+    ["HTTP 503 with nginx's words, to all four attempts", { status: 503, reason: "Service Temporarily Unavailable", headers: { "retry-after": "0" }, body: "<h1>503</h1>" }],
+    ["HTTP 429 with a date in the past to wait for, then the answer", [http(429, "Wed, 21 Oct 2015 07:28:00 GMT"), ok({ title: "after a date" })]],
+    ["an answer that is not JSON", raw("<html>gateway</html>")],
+    ["an empty answer", raw("")],
+    ["an answer that is a list", raw("[1,2]")],
+    ["an answer with a byte order mark", raw('\ufeff{"jsonrpc":"2.0","id":1,"result":{"structuredContent":{"title":"marked"}}}')],
+    ["an answer without a result", raw('{"jsonrpc":"2.0","id":1}')],
+    ["a null result", { result: null }],
+    ["a result that is a number", { result: 5 }],
+    ["a result without content", { result: {} }],
+    ["content that is not JSON", { text: "success, but not JSON" }],
+    ["content that is broken JSON", { text: '{"title":"x",}' }],
+    ["content that is empty", { text: "" }],
+    ["content that starts outside the basic plane", { text: "😀 done" }],
+    ["content that is null", { text: "null" }],
+    ["content that is long and not JSON", { text: `Error: ${"far too much text ".repeat(20)}` }],
+    ["the connection closed without an answer", { drop: true }],
+    ["the connection closed in the middle of the answer", { status: 200, headers: { "content-length": "4000" }, body: '{"jsonrpc":"2.0",' }],
+    ["the connection closed in the first line of the answer", { raw: "HTTP/1.1 20" }],
+    ["the connection closed in the head of the answer", { raw: "HTTP/1.1 200 OK\r\nContent-Type: application/js" }],
+    ["an answer that is not HTTP", { raw: "SSH-2.0-OpenSSH\r\n\r\n" }],
+    ["an answer in broken chunks", { raw: "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n{}\r\n0\r\n\r\n" }],
+    ["content whose text is a number", { result: { content: [{ type: "text", text: 5 }] } }],
+    ["content whose text is true", { result: { content: [{ type: "text", text: true }] } }],
+    ["content whose text is a list of JSON", { result: { content: [{ type: "text", text: ['{"title":"listed"}'] }] } }],
+    ["content whose text is a list", { result: { content: [{ type: "text", text: [1, 2] }] } }],
+    ["content whose text is an object", { result: { content: [{ type: "text", text: { a: 1 } }] } }],
+    ["HTTP 304", http(304)],
+    ["HTTP 307 that names no address", http(307, undefined, "where to?")],
+  ];
+  // A command that is tried again after a closed connection, and one that is not.
+  for (const [what, reply] of answers) {
+    add(`rename: ${what}`, ["rename", ID, "New title"], { mock: mock(renamed(reply)), home: counted });
+    add(`space create: ${what}`, ["space", "create", "A space"], { mock: mock(rule("create_space", reply)), home: counted });
+  }
+  // An answer that leads elsewhere: to the same host, which gets the token
+  // again, or to another; with the request as it was, or only asking.
+  const away = (status, location, reply = ok({ title: "elsewhere" })) => (own) => mock([{ path: "/other?x=1", replies: [].concat(reply) }, own({ status, headers: { location } })]);
+  for (const [what, make] of [
+    ...[301, 302, 303, 307, 308].flatMap((status) => [[`HTTP ${status} to another path`, away(status, "/other?x=1")], [`HTTP ${status} to another host`, away(status, "@uploads/other?x=1")]]),
+    ["a redirect relative to the address, with a fragment", away(307, "../a/.././other?x=1#y")],
+    ["a redirect, then a refusal", away(307, "@self/other?x=1", http(403, undefined, "not here"))],
+    ["a redirect, then the connection closes", away(307, "@self/other?x=1", { drop: true })],
+    ["a redirect, then HTTP 503 once", away(307, "@self/other?x=1", [http(503, 0), ok({ title: "elsewhere" })])],
+  ]) {
+    add(`rename: ${what}`, ["rename", ID, "New title"], { mock: make(renamed), home: counted });
+    add(`space create: ${what}`, ["space", "create", "A space"], { mock: make((reply) => rule("create_space", reply)), home: counted });
+  }
+  add("space create: redirected in a circle", ["space", "create", "A space"], { mock: mock(rule("create_space", { status: 308, headers: { location: "@self/openapi/mcp" } })) });
+
+  // The other commands: the shortest list that reaches every report.
+  const single = [
+    ["cp", ["cp", ID], "manage.copy_file"],
+    ["perm set", ["perm", "set", ID, "link-read"], "manage.set_privilege"],
+    ["space mkdir", ["space", "mkdir", "space000001", "Folder"], "create_space_node"],
+    ["space mkdoc", ["space", "mkdoc", "space000001", "Doc"], "create_space_node"],
+    ["space link", ["space", "link", "space000001", "Link", "https://example.com/?a=1&b=2"], "create_space_node"],
+    ["space rm", ["space", "rm", "space000001", "node0001"], "delete_space_node"],
+    ["space move", ["space", "move", ID, "space000001"], "manage.move_file_to_space"],
+    ["canvas edit", ["canvas", "edit", ID, "delete", "--id", "block1"], "smartcanvas.edit"],
+    ["flowchart", ["flowchart", "A chart", "--mermaid", "graph TD; A-->B"], "create_flowchart_by_mermaid"],
+    ["create", ["create", "A document"], "manage.create_file"],
+    ["create with content", ["create", "A document", "--content", "# Hi"], "create_smartcanvas_by_mdx"],
+    ["raw", ["raw", "manage.create_file", "--json", '{"title":"x","file_type":"doc"}'], "manage.create_file"],
+  ];
+  const short = new Set(["refused by the service", "HTTP 400 with text", "an answer that is not JSON", "an answer without a result", "a null result", "content that is not JSON", "content that is null", "the connection closed without an answer", "the connection closed in the middle of the answer"]);
+  for (const [name, args, tool] of single) {
+    for (const [what, reply] of answers.filter(([what]) => short.has(what))) add(`${name}: ${what}`, args, { mock: mock(rule(tool, reply)), home: counted });
+    for (const [what, value] of [["text", "just text 😀"], ["a list", ["a", { b: 1 }]], ["a number", 7], ["false", false], ["an empty object", {}]]) {
+      add(`${name}: an answer that is ${what}`, args, { mock: mock(rule(tool, ok(value))) });
+    }
+    add(`${name}: first run, no ~/.qqdocs yet`, args, { mock: mock(rule(tool, ok({}))), firstRun: true });
+    add(`${name}: refused, with the day nearly used up`, args, { mock: mock(rule(tool, refused)), home: nearlyUsedUp });
+    add(`${name}: the quota warning after it`, args, { mock: mock(rule(tool, ok({ trace_id: "t" }))), home: nearlyUsedUp });
+    back(`${name}: QQDOCS_NO_NATIVE=1`, args, "the way out for users", { mock: mock(rule(tool, ok({ trace_id: "t" }))), env: { QQDOCS_NO_NATIVE: "1" } });
+  }
+
+  // rename
+  add("rename: an id", ["rename", ID, "New title"], { mock: mock(renamed()), home: counted });
+  add("rename: mv is the same command", ["mv", ID, "New title"], { mock: mock(renamed()) });
+  add("rename: mv, refused", ["mv", ID, "New title"], { mock: mock(renamed(refused)) });
+  add("rename: an address", ["rename", planA.file_url, "预算 😀 \"quoted\" \\ back"], { mock: mock(renamed(ok({}))) });
+  add("rename: a title, searched for", ["rename", "Plan A", "New title"], { mock: mock([byTitle, renamed()]), home: counted });
+  add("rename: a title, searched for, then refused", ["rename", "Plan A", "New title"], { mock: mock([byTitle, renamed(refused)]), home: counted });
+  add("rename: a title, searched for, then the connection closes", ["rename", "Plan A", "New title"], { mock: mock([byTitle, renamed({ drop: true })]), home: counted });
+  late("rename: a title nobody has: nothing is renamed", ["rename", "No such", "New title"], REPORTED, { mock: mock([rule("manage.search_file", ok({ list: [] })), renamed()]) });
+  late("rename: a title two documents have: nothing is renamed", ["rename", "Twin", "New title"], REPORTED, { mock: mock([rule("manage.search_file", ok({ list: [{ file_id: "a", title: "Twin" }, { file_id: "b", title: "Twin" }] })), renamed()]) });
+  late("rename: the search fails: nothing is renamed", ["rename", "Plan A", "New title"], REPORTED, { mock: mock([rule("manage.search_file", refused), renamed()]) });
+  add("rename: the service's title is another", ["rename", ID, "a/b"], { mock: mock(renamed(ok({ title: "a_b", other: 1 }))) });
+  add("rename: a null title in the answer", ["rename", ID, "x"], { mock: mock(renamed(ok({ title: null, trace_id: null }))) });
+  add("rename: an empty title and an object for a trace", ["rename", ID, "x"], { mock: mock(renamed(ok({ title: "", trace_id: { a: [1, 2.50] } }))) });
+  add("rename: an answer as JSON text", ["rename", ID, "x"], { mock: mock(renamed(text({ title: "from text" }))) });
+  add("rename: a title that looks like a number", ["rename", ID, "007"], { mock: mock(renamed(ok({}))) });
+  add("rename: dropped once, then renamed", ["rename", ID, "x"], { mock: mock(renamed([{ drop: true }, ok({ title: "x" })])), home: counted });
+  add("rename: the word usage as a title silences the quota warning", ["rename", ID, "usage"], { mock: mock(renamed()), home: nearlyUsedUp });
+  back("rename: without a token", ["rename", ID, "x"], REPORTED, { mock: mock(renamed()), env: { TENCENT_DOCS_TOKEN: null } });
+  add("rename: without a title", ["rename", ID], { mock: mock(renamed()) });
+  add("rename: without anything", ["rename"], {});
+  add("rename: a word too many", ["rename", ID, "New", "title"], { mock: mock(renamed()) });
+  add("rename: two words too many", ["rename", ID, "New", "title", "here"], { mock: mock(renamed()) });
+  back("rename: an empty title", ["rename", ID, ""], "an empty argument is left to yargs", { mock: mock(renamed()) });
+  back("rename: a title that starts with a dash", ["rename", ID, "-x"], YARGS, { mock: mock(renamed()) });
+  back("rename: the title help", ["rename", ID, "help"], HELP, { mock: mock(renamed()) });
+  back("rename: with --json, which it does not have", ["rename", ID, "x", "--json"], YARGS, { mock: mock(renamed()) });
+
+  // cp
+  add("cp: an id", ["cp", ID], { mock: mock(copied()), home: counted });
+  add("cp: copy is the same command", ["copy", "Plan A"], { mock: mock([byTitle, copied()]), home: counted });
+  add("cp: --title renames the copy", ["cp", ID, "--title", "Mine"], { mock: mock([copied(), renamed(ok({ title: "Mine" }))]), home: counted });
+  add("cp: --title=, and the renaming says nothing", ["cp", ID, "--title=Mine too"], { mock: mock([copied(), renamed(ok({}))]) });
+  add("cp: --title that the copy has already", ["cp", ID, "--title", "Copy of Plan A"], { mock: mock([copied(), renamed()]) });
+  add("cp: --title when the copy has no id", ["cp", ID, "--title", "Mine"], { mock: mock([copied(ok({ title: 5 })), renamed()]) });
+  for (const [what, reply] of [["is refused", refused], ["is answered with null", ok(null)], ["is dropped", { drop: true }], ["is answered with HTTP 502", http(502, 0, "x")], ["is answered with text", { text: "ok" }]]) {
+    add(`cp: --title, and the renaming ${what}`, ["cp", ID, "--title", "Mine"], { mock: mock([copied(), renamed(reply)]), home: counted });
+  }
+  add("cp: without a document", ["cp"], {});
+  add("cp: --title without a document", ["cp", "--title", "x"], {});
+  add("cp: two documents", ["cp", ID, "other"], { mock: mock(copied()) });
+  back("cp: --title twice", ["cp", ID, "--title", "a", "--title", "b"], YARGS, { mock: mock([copied(), renamed()]) });
+  back("cp: --title without a value", ["cp", ID, "--title"], YARGS, { mock: mock([copied(), renamed()]) });
+
+  // perm set
+  for (const word of ["link-read", "read", "view", "VIEWER", "readonly", "read-only", "link-edit", "edit", "write", "Editor", "editable", "readwrite", "read-write", " edit "]) {
+    add(`perm set: ${JSON.stringify(word)}`, ["perm", "set", ID, word], { mock: mock(policySet()) });
+  }
+  for (const word of ["private", "owner", "me", "default", "everyone", "2"]) {
+    add(`perm set: ${word} is not possible, and nothing is asked`, ["perm", "set", ID, word], { mock: mock(policySet()), home: nearlyUsedUp });
+  }
+  add("perm set: private, by title: one search", ["perm", "set", "Plan A", "private"], { mock: mock([byTitle, policySet()]), home: counted });
+  add("perm set: by title", ["perm", "set", "Plan A", "edit"], { mock: mock([byTitle, policySet(ok({ trace_id: "t", file_id: "f" }))]), home: counted });
+  back("perm set: capitals beyond ASCII", ["perm", "set", ID, "ÉDIT"], "JavaScript's own case tables decide", { mock: mock(policySet()) });
+  add("perm set: without a policy", ["perm", "set", ID], {});
+  add("perm set: a word too many", ["perm", "set", ID, "read", "now"], { mock: mock(policySet()) });
+
+  // space
+  add("space create: the plain answer", ["space", "create", "A space"], { mock: mock(rule("create_space", ok({ space_id: "s1", title: "A space", policy: 0, owner: null, tags: [], info: { a: 1 }, ok: true }))), home: counted });
+  add("space create: --description", ["space", "create", "空间", "--description", "for the \"team\"\nand others"], { mock: mock(rule("create_space", ok({ space_id: "s1" }))) });
+  add("space create: without a title", ["space", "create"], {});
+  for (const [what, args] of [
+    ["mkdir", ["mkdir", "space000001", "Folder"]],
+    ["mkdir --parent --before", ["mkdir", "space000001", "Folder", "--parent", "node0009", "--before"]],
+    ["mkdoc", ["mkdoc", "space000001", "Doc"]],
+    ...["smartcanvas", "doc", "sheet", "slide", "mind", "flowchart", "smartsheet", "form"].map((type) => [`mkdoc --type ${type}`, ["mkdoc", "space000001", "Doc", "--type", type]]),
+    ["mkdoc with everything", ["mkdoc", "--before", "space000001", "--parent=p", "Doc", "--type=sheet"]],
+    ["link", ["link", "space000001", "Link", "https://example.com/?a=1&b=2"]],
+    ["link with everything", ["link", "space000001", "Link", "https://example.com", "--description", "说明", "--parent", "p", "--before"]],
+  ]) {
+    add(`space ${what}: the request`, ["space", ...args], { mock: mock(nodeMade()), home: counted });
+  }
+  for (const [what, node] of [
+    ["a document with an address", { node_id: "n", title: "T", node_type: "wiki_file", doc_type: "word", url: "https://docs.qq.com/doc/x" }],
+    ["a file of no kind", { node_id: "n", title: "T", node_type: "wiki_file", doc_type: "" }],
+    ["a node of another kind", { node_id: 5, title: null, node_type: "link" }],
+    ["an empty node", {}],
+    ["a node that is text", "node"],
+    ["a node that is null", null],
+    ["a node whose title is an object", { title: { a: 1 }, node_id: [1, [2, null]], node_type: 7, url: true }],
+  ]) {
+    add(`space mkdir: the answer has ${what}`, ["space", "mkdir", "space000001", "Folder"], { mock: mock(nodeMade(ok({ node_info: node, error: "a warning", trace_id: "t" }))) });
+  }
+  add("space mkdir: without a title", ["space", "mkdir", "space000001"], {});
+  add("space mkdir: without anything but an option", ["space", "mkdir", "--parent", "p"], {});
+  add("space link: without an address", ["space", "link", "space000001", "Link"], {});
+  back("space mkdoc: a type that does not exist", ["space", "mkdoc", "space000001", "Doc", "--type", "novel"], YARGS, {});
+  back("space mkdir: --before=false", ["space", "mkdir", "space000001", "Folder", "--before=false"], YARGS, { mock: mock(nodeMade()) });
+  add("space rm: one node", ["space", "rm", "space000001", "node0001"], { mock: mock(rule("delete_space_node", ok({ trace_id: "t" }))), home: counted });
+  add("space rm: --all", ["space", "rm", "space000001", "node0001", "--all"], { mock: mock(rule("delete_space_node", ok({ trace_id: "t", remove_type: "everything", node_id: null }))) });
+  add("space rm: --all, refused", ["space", "rm", "space000001", "node0001", "--all"], { mock: mock(rule("delete_space_node", refused)) });
+  add("space rm: without a node", ["space", "rm", "space000001"], {});
+  add("space move: by title, with --parent", ["space", "move", "Plan A", "space000001", "--parent", "node0009"], { mock: mock([byTitle, moved()]), home: counted });
+  add("space move: by title, then refused", ["space", "move", "Plan A", "space000001"], { mock: mock([byTitle, moved(refused)]), home: counted });
+  add("space move: an address", ["space", "move", planA.file_url, "space000001"], { mock: mock(moved(ok({ space_id: "another", file_id: "one" }))) });
+  add("space move: without a space", ["space", "move", ID], {});
+
+  // canvas edit
+  for (const action of ["insert-before", "INSERT_BEFORE", "before", "insert-after", "after", "append", "Append", " update ", "update"]) {
+    add(`canvas edit: ${JSON.stringify(action)}`, ["canvas", "edit", ID, action, "--id", "block1", "--content", "# Title\n\n<Callout>内容</Callout>"], { mock: mock(edited()) });
+  }
+  add("canvas edit: append without a block", ["canvas", "edit", "Plan A", "append", "--content", "text"], { mock: mock([byTitle, edited()]), home: counted });
+  add("canvas edit: append, dropped: not sent again", ["canvas", "edit", ID, "append", "--content", "text"], { mock: mock(edited({ drop: true })) });
+  add("canvas edit: update, dropped: sent again", ["canvas", "edit", ID, "update", "--id", "b", "--content", "text"], { mock: mock(edited([{ drop: true }, ok({})])) });
+  add("canvas edit: delete with content", ["canvas", "edit", ID, "delete", "--id", "b", "--content", "ignored?"], { mock: mock(edited()) });
+  back("canvas edit: delete without a block", ["canvas", "edit", ID, "delete"], REPORTED, { mock: mock(edited()) });
+  back("canvas edit: update without content", ["canvas", "edit", ID, "update", "--id", "b"], REPORTED, { mock: mock(edited()) });
+  back("canvas edit: append without content", ["canvas", "edit", ID, "append"], REPORTED, { mock: mock(edited()) });
+  back("canvas edit: an action that does not exist", ["canvas", "edit", ID, "paint", "--content", "x"], REPORTED, { mock: mock(edited()) });
+  back("canvas edit: content that starts with a dash", ["canvas", "edit", ID, "append", "--content", "- a list"], YARGS, { mock: mock(edited()) });
+  add("canvas edit: without an action", ["canvas", "edit", ID], {});
+
+  // create
+  add("create: a title", ["create", "A document"], { mock: mock([asFile(), policyIs()]), home: counted });
+  for (const type of ["smartcanvas", "doc", "sheet", "slide", "mind", "flowchart", "smartsheet", "form"]) {
+    add(`create: --type ${type}`, ["create", "A document", "--type", type], { mock: mock([asFile(), policyIs()]) });
+  }
+  add("create: --type doc drops the content", ["create", "A document", "--type", "doc", "--content", "x"], { mock: mock([asFile(), asCanvas(), policyIs()]) });
+  add("create: --content", ["create", "A document", "--content", "# Hi\n\n你好"], { mock: mock([asCanvas(), policyIs()]) });
+  add("create: --content --format markdown --perm link-read", ["create", "A document", "--content", "# Hi", "--format", "markdown", "--perm", "link-read"], { mock: mock([asCanvas(), policySet(), policyIs(ok({ policy: 2 }))]), home: counted });
+  add("create: --perm private asks for nothing more", ["create", "A document", "--perm", "private"], { mock: mock([asFile(), policySet(), policyIs()]) });
+  add("create: --perm EDIT", ["create", "A document", "--perm", "EDIT"], { mock: mock([asFile(), policySet(), policyIs(ok({ policy: 3 }))]) });
+  for (const [what, reply] of [["is refused", refused], ["is answered with HTTP 403", http(403, undefined, "nope")], ["is dropped", { drop: true }], ["is cut", { status: 200, headers: { "content-length": "99" }, body: "{" }], ["is null", ok(null)], ["has no result", {}], ["is not JSON", { text: "x y" }], ["is another", ok({ policy: 9 })], ["is none", ok({})]]) {
+    add(`create: the policy ${what}`, ["create", "A document"], { mock: mock([asFile(), policyIs(reply)]), home: counted });
+    if (what !== "is null" && what !== "is another" && what !== "is none") add(`create: --perm, and setting it ${what}`, ["create", "A document", "--perm", "read"], { mock: mock([asFile(), policySet(reply), policyIs()]), home: counted });
+  }
+  add("create: an answer without anything", ["create", "A document"], { mock: mock([asFile(ok({})), policyIs()]) });
+  add("create: an answer of other types", ["create", "A document"], { mock: mock([asFile(ok({ file_id: 12, title: ["a", "b"], url: { x: 1 } })), policyIs(ok({ policy: "2" }))]) });
+  add("create: the quota is used up in the middle", ["create", "A document"], { mock: mock([asFile(), policyIs()]), home: { ".qqdocs/usage.json": usageAt(100) } });
+  back("create: --perm with a word that is none", ["create", "A document", "--perm", "everyone"], REPORTED, { mock: mock([asFile(), policyIs()]) });
+  back("create: a type that does not exist", ["create", "A document", "--type", "novel"], YARGS, { mock: mock([asFile(), policyIs()]) });
+  add("create: without a title", ["create"], {});
+  add("create: --content without a title", ["create", "--content", "x"], {});
+  add("create: a title in two words", ["create", "A", "document"], { mock: mock([asFile(), policyIs()]) });
+
+  // flowchart
+  const charted = (reply = ok(created)) => rule("create_flowchart_by_mermaid", reply);
+  add("flowchart: --mermaid", ["flowchart", "A chart", "--mermaid", "graph TD\n  A-->B"], { mock: mock(charted()), home: counted });
+  add("flowchart: -m", ["flowchart", "A chart", "-m", "graph TD"], { mock: mock(charted(ok({}))) });
+  add("flowchart: --file", ["flowchart", "A chart", "--file", "chart.mmd"], { mock: mock(charted()), files: { "chart.mmd": "\ufeffgraph TD\r\n  A[开始]-->B\r\n" } });
+  add("flowchart: -f and -m: the text wins", ["flowchart", "A chart", "-f", "missing.mmd", "-m", "graph LR"], { mock: mock(charted()) });
+  add("flowchart: --perm link-edit", ["flowchart", "A chart", "-m", "graph TD", "--perm", "link-edit"], { mock: mock([charted(), policySet()]), home: counted });
+  add("flowchart: --perm private", ["flowchart", "A chart", "-m", "graph TD", "--perm", "private"], { mock: mock([charted(), policySet()]) });
+  add("flowchart: --perm with a word that is none: found out after the chart exists", ["flowchart", "A chart", "-m", "graph TD", "--perm", "everyone"], { mock: mock([charted(), policySet()]), home: counted });
+  add("flowchart: --perm is refused after the chart exists", ["flowchart", "A chart", "-m", "graph TD", "--perm", "read"], { mock: mock([charted(), policySet(refused)]), home: counted });
+  add("flowchart: --perm is dropped after the chart exists", ["flowchart", "A chart", "-m", "graph TD", "--perm", "read"], { mock: mock([charted(), policySet({ drop: true })]) });
+  add("flowchart: dropped once: sent again", ["flowchart", "A chart", "-m", "graph TD"], { mock: mock(charted([{ drop: true }, ok(created)])) });
+  add("flowchart: without a chart", ["flowchart", "A chart"], { home: nearlyUsedUp });
+  add("flowchart: an empty file", ["flowchart", "A chart", "-f", "empty.mmd"], { files: { "empty.mmd": "" } });
+  back("flowchart: a file that is not there", ["flowchart", "A chart", "-f", "missing.mmd"], REPORTED, { mock: mock(charted()) });
+  add("flowchart: without a title", ["flowchart"], {});
+
+  // delete
+  const longText = `# Plan\n\n${"The quick  brown fox\tjumps. 预算 ".repeat(40)}`;
+  const known = rule("manage.query_file_info", ok({ title: "Plan A", url: planA.file_url }));
+  const said = (content = "# Plan") => rule("get_content", ok({ content }));
+  const deleted = (reply = ok({ trace_id: "t6" })) => rule("manage.delete_file", reply);
+  const codeOf = (content) => String(createHash("sha256").update(content).digest().readUIntBE(0, 6) % 10000).padStart(4, "0");
+  const CODE = codeOf("# Plan");
+  const leadingZero = Array.from({ length: 100 }, (_, i) => `text ${i}`).find((content) => codeOf(content).startsWith("0"));
+  const both = (more = [], first = []) => mock([known, said(), deleted(), ...more], [...first, 2]);
+  add("delete: the first step prints a code and deletes nothing", ["delete", ID], { mock: both(), home: counted });
+  add("delete: rm is the same command, by title", ["rm", "Plan A"], { mock: both([byTitle], [1]), home: counted });
+  // The size is written with separators, as the machine's language has them. On
+  // a Mac the binary leaves that to bun, and only knows it when it has read
+  // the document: bun reads it again there. Nothing has been changed yet, and
+  // with --confirm no size is written.
+  const GROUPED = "a number of four digits is grouped as the Mac's language does it";
+  add("delete: a long document is cut", ["delete", ID], { mock: mock([known, said(longText), deleted()], [2]), skip: { darwin: "the binary asks for the document, then bun does; the next case compares the rest" } });
+  add("delete: a long document is cut, whoever reads it", ["delete", ID], { mock: mock([known, said(longText), deleted()], [2]), requests: DISTINCT_REQUESTS, handback: { darwin: GROUPED } });
+  add("delete: --confirm for a long document", ["delete", ID, "--confirm", codeOf(longText)], { mock: mock([known, said(longText), deleted()], [2]), home: counted });
+  add("delete: a cut inside a character outside the basic plane", ["delete", ID], { mock: mock([known, said(`${"x".repeat(119)}😀${"y".repeat(20)}`)], [2]) });
+  add("delete: 120 characters exactly, and 121", ["delete", ID], { mock: mock([known, said("x".repeat(121))], [2]) });
+  add("delete: an empty document", ["delete", ID], { mock: mock([rule("manage.query_file_info", ok({ file_name: "Old name", file_url: "u" })), said("")], [2]) });
+  add("delete: blanks only", ["delete", ID], { mock: mock([rule("manage.query_file_info", ok({ title: null, url: "" })), said(" \n\t ")], [2]) });
+  add("delete: the information fails, the code is printed all the same", ["delete", ID], { mock: mock([rule("manage.query_file_info", refused), said()], [2]) });
+  late("delete: the content cannot be read", ["delete", ID], "nothing is changed, and the JavaScript has the error's words", { mock: mock([known, rule("get_content", refused)], [2]), racyCount: true });
+  add("delete: --confirm with the right code", ["delete", ID, "--confirm", CODE], { mock: both(), home: counted });
+  add("delete: --confirm=, by title", ["delete", "Plan A", `--confirm=${CODE}`], { mock: both([byTitle], [1]), home: counted });
+  add("delete: -c", ["delete", ID, "-c", CODE], { mock: both() });
+  add("delete: --sha", ["delete", ID, "--sha", CODE], { mock: both() });
+  add("delete: a code with a zero in front", ["delete", ID, "--confirm", codeOf(leadingZero)], { mock: mock([known, said(leadingZero), deleted()], [2]) });
+  add("delete: the document read less than five minutes ago is not read again", ["delete", ID, "--confirm", CODE], {
+    mock: mock([deleted()]),
+    home: { ".qqdocs/doc-cache.json": `{"${ID}":{"content":"# Plan","info":{"title":"Plan A"},"cachedAt":@MS-60000@}}`, ...counted },
+  });
+  add("delete: without a code the cache is not used", ["delete", ID], {
+    mock: both(),
+    home: { ".qqdocs/doc-cache.json": `{"${ID}":{"content":"something else","info":null,"cachedAt":@MS-60000@}}` },
+  });
+  add("delete: a cache that is too old is read again", ["delete", ID, "--confirm", CODE], {
+    mock: both(),
+    home: { ".qqdocs/doc-cache.json": `{"${ID}":{"content":"something else","info":null,"cachedAt":@MS-400000@}}` },
+  });
+  add("delete: the wrong code deletes nothing", ["delete", ID, "--confirm", CODE === "1234" ? "4321" : "1234"], { mock: both(), home: counted });
+  for (const wrong of ["12", "12345", "abcd", "１２３４", "12 4"]) add(`delete: ${JSON.stringify(wrong)} is no code, and deletes nothing`, ["delete", ID, "--confirm", wrong], { mock: both() });
+  add("delete: a code with blanks around it", ["delete", ID, "--confirm", ` ${CODE} `], { mock: both() });
+  add("delete: refused", ["delete", ID, "--confirm", CODE], { mock: mock([known, said(), deleted(refused)], [2]), home: counted });
+  add("delete: HTTP 500 to all four attempts", ["delete", ID, "--confirm", CODE], { mock: mock([known, said(), deleted(http(500, 0))], [2]), home: counted });
+  add("delete: dropped every time", ["delete", ID, "--confirm", CODE], { mock: mock([known, said(), deleted({ drop: true })], [2]), home: counted });
+  add("delete: the answer is null", ["delete", ID, "--confirm", CODE], { mock: mock([known, said(), deleted(ok(null))], [2]) });
+  add("delete: the answer names other values", ["delete", ID, "--confirm", CODE], { mock: mock([known, said(), deleted(ok({ delete_type: "recent", confirm: null, file_id: "", error: "odd" }))], [2]) });
+  back("delete: --confirm and --sha together", ["delete", ID, "--confirm", CODE, "--sha", CODE], YARGS, { mock: both() });
+  back("delete: --confirm without a code", ["delete", ID, "--confirm"], YARGS, { mock: both() });
+  back("delete: first run, no ~/.qqdocs yet", ["delete", ID], "the TypeScript's two counts cannot take a lock yet and overwrite each other; left to it", { mock: both(), firstRun: true, racyCount: true });
+  add("delete: without a document", ["delete"], {});
+
+  // import
+  const imported = { progress: 100, file_id: "imported0001", file_name: "report.csv", file_url: "https://docs.qq.com/sheet/Imported" };
+  const prepare = (reply = ok({ upload_url: "@uploads/upload/report.csv?sign=a%2Fb&x='1'", file_key: "key/1", task_id: "task-1" })) => rule("manage.pre_import", reply);
+  const put = (reply = http(200)) => ({ method: "PUT", replies: [].concat(reply) });
+  const start = (reply = ok({ task_id: "task-2" })) => rule("manage.async_import", reply);
+  const progress = (reply = ok(imported)) => rule("manage.import_progress", reply);
+  const whole = [prepare(), put(), start(), progress(), policyIs(), policySet(), renamed(ok({ title: "Renamed" })), moved()];
+  const csv = { "report.csv": "名称,数\na,1\n" };
+  /** The steps with this one answering otherwise. */
+  const but = (step) => mock([step, ...whole]);
+  const markdown = { "notes.md": "\ufeff# Notes\n\n- 一\n- two\n" };
+  add("import: Markdown becomes a document", ["import", "notes.md"], { files: markdown, mock: mock([asCanvas(), policyIs()]), home: counted });
+  add("import: upload is the same command, .MDX in a directory", ["upload", "a dir/My notes.v2.MDX"], { files: { "a dir/My notes.v2.MDX": "<A/>" }, mock: mock([asCanvas(ok({ file_id: "f" })), policyIs()]) });
+  add("import: .markdown, --title, --space, --parent and --perm", ["import", "x.markdown", "--title", "T", "--space", "s1", "--parent", "p1", "--perm", "read"], { files: { "x.markdown": "x" }, mock: mock([asCanvas(), moved(), policySet(), policyIs(ok({ policy: 2 }))]), home: counted });
+  add("import: an empty Markdown file", ["import", "empty.md"], { files: { "empty.md": "" }, mock: mock([asCanvas(), policyIs()]) });
+  add("import: a Markdown file that is not UTF-8", ["import", "latin.md"], { setup: ["printf 'caf\\351 \\360\\237\\230 x' > latin.md"], mock: mock([asCanvas(), policyIs()]) });
+  for (const [what, reply] of answers.filter(([what]) => short.has(what))) add(`import: Markdown: ${what}`, ["import", "notes.md"], { files: markdown, mock: mock(asCanvas(reply)), home: counted });
+  add("import: Markdown, and the move to the space is refused", ["import", "notes.md", "--space", "s1"], { files: markdown, mock: mock([asCanvas(), moved(refused), policyIs()]), home: counted });
+  add("import: a file is uploaded", ["import", "report.csv"], { files: csv, mock: mock(whole), home: counted });
+  for (const name of ["a.xls", "a.xlsx", "a.doc", "a.docx", "a.txt", "a.text", "a.ppt", "a.pptx", "a.PDF", "a.xmind"]) add(`import: ${name}`, ["import", name], { files: { [name]: name }, mock: mock(whole) });
+  add("import: an empty file", ["import", "empty.txt"], { files: { "empty.txt": "" }, mock: mock(whole) });
+  add("import: bytes that are not text", ["import", "bytes.pdf"], { setup: ["printf '\\000\\377\\001\\r\\n%%PDF' > bytes.pdf"], mock: mock(whole) });
+  add("import: a file with everything", ["import", "./report.csv", "--title", "Q3", "--space", "s1", "--parent", "p1", "--perm", "edit", "--poll", "250", "--timeout", "60000"], { files: csv, mock: mock(whole), home: counted });
+  add("import: --title that it has already", ["import", "report.csv", "--title", "report.csv"], { files: csv, mock: mock(whole) });
+  add("import: progress is printed as it changes", ["import", "report.csv", "--poll", "250"], { files: csv, mock: but(progress([ok({ progress: 0 }), ok({ progress: 0 }), ok({ progress: 40.5 }), ok({}), ok({ progress: 99 }), ok(imported)])), home: counted });
+  add("import: it takes longer than --timeout", ["import", "report.csv", "--poll", "250", "--timeout", "600"], { files: csv, mock: but(progress(ok({ progress: 5 }))), racyCount: true, requests: DISTINCT_REQUESTS });
+  add("import: it takes longer than --timeout, without a word of progress", ["import", "report.csv", "--poll", "300", "--timeout", "1"], { files: csv, mock: but(progress(ok({}))), racyCount: true, requests: DISTINCT_REQUESTS });
+  // The service declares a number. JavaScript compares what it gets with one.
+  for (const [what, values] of [
+    ["is text", ["5", " 1e2 "]], ["is true, then 100", [true, 100]], ["is a hexadecimal number", ["0x64"]], ["is a list", [[5], [100]]], ["is an object, then text", [{ a: 1 }, "100.0"]], ["is null, then false, then no number, then infinite", [null, false, "1_00", "Infinity"]],
+  ]) {
+    add(`import: the progress ${what}`, ["import", "report.csv", "--poll", "250", "--title", "Q3"], { files: csv, mock: but(progress(values.map((value) => ok({ ...imported, progress: value })))), home: counted });
+  }
+  add("import: the progress is text, and it takes longer than --timeout", ["import", "report.csv", "--poll", "300", "--timeout", "1"], { files: csv, mock: but(progress(ok({ progress: "5" }))), racyCount: true, requests: DISTINCT_REQUESTS });
+  // The address to upload to, in the forms fetch corrects.
+  for (const [what, url] of [
+    ["blanks around it", " \n@uploads/upload/a?x=1 \t"], ["a line end in it", "@uploads/upload/a\nb\tc"], ["dots in it", "@uploads/x/../upload/./a/%2E%2e/b/."], ["backslashes in it", "@uploads/upload\\a?b\\c"],
+    ["two slashes at its start", "@uploads//upload//a"], ["characters to be written with %", "@uploads/upload/a b\"|^`{}[]é%zz'?a b\"|^`{}é%zz'#c"], ["a control character in it", "@uploads/upload/a\u0001b\u007f"],
+  ]) {
+    add(`import: an upload address with ${what}`, ["import", "report.csv"], { files: csv, mock: but(prepare(ok({ upload_url: url, file_key: "key/1", task_id: "task-1" }))), home: counted });
+  }
+  add("import: an upload address with a blank after it, and the upload is dropped", ["import", "report.csv"], { files: csv, mock: mock([prepare(ok({ upload_url: "@uploads/upload/a ", file_key: "k", task_id: "t" })), put({ drop: true })]), home: counted });
+  for (const status of [302, 303, 307]) {
+    add(`import: the upload is redirected with HTTP ${status}`, ["import", "report.csv"], { files: csv, mock: { rules: [{ path: "/elsewhere", replies: [http(200)] }, ...but(put({ status, headers: { location: "@self/elsewhere" } })).rules] }, home: counted });
+  }
+  add("import: the finished import says little", ["import", "report.csv"], { files: csv, mock: but(progress(ok({ progress: 100 }))) });
+  for (const [step, make] of [["preparing it", prepare], ["starting it", start], ["asking for its progress", progress]]) {
+    for (const [what, reply] of [["is refused", refused], ["is answered with null", ok(null)], ["is dropped", { drop: true }], ["is not JSON", { text: "x" }], ["is answered with HTTP 503", http(503, 0, "busy")]]) {
+      add(`import: ${step} ${what}`, ["import", "report.csv"], { files: csv, mock: but(make(reply)), home: counted });
+    }
+  }
+  for (const [what, reply] of [["is refused", http(403, undefined, "<Error><Code>AccessDenied</Code>\n</Error>")], ["is refused without a word", { status: 400, reason: "", body: "" }], ["is dropped", { drop: true }], ["is refused twice, then taken", [http(500, 0), http(503, 0), http(204)]], ["is refused four times", http(500, 0, "x")]]) {
+    add(`import: the upload ${what}`, ["import", "report.csv"], { files: csv, mock: but(put(reply)), home: counted });
+  }
+  for (const [what, reply] of [["is refused", refused], ["is answered with null", ok(null)], ["is dropped", { drop: true }]]) {
+    add(`import: --title, and the renaming ${what}`, ["import", "report.csv", "--title", "Q3"], { files: csv, mock: but(renamed(reply)), home: counted });
+    if (what !== "is answered with null") add(`import: --space, and the move ${what}`, ["import", "report.csv", "--space", "s1"], { files: csv, mock: but(moved(reply)), home: counted });
+  }
+  add("import: --parent without --space", ["import", "report.csv", "--parent", "p"], { files: csv, home: nearlyUsedUp });
+  back("import: a file that is not there", ["import", "missing.md"], REPORTED, { mock: mock([asCanvas(), policyIs()]) });
+  back("import: a file to upload that is not there", ["import", "missing.docx"], REPORTED, { mock: mock(whole) });
+  back("import: a directory", ["import", "dir.md"], REPORTED, { setup: ["mkdir dir.md"], mock: mock([asCanvas(), policyIs()]) });
+  back("import: a kind of file it does not take", ["import", "a.zip"], REPORTED, { files: { "a.zip": "x" } });
+  back("import: --perm with a word that is none", ["import", "notes.md", "--perm", "all"], REPORTED, { files: markdown, mock: mock([asCanvas(), policyIs()]) });
+  back("import: --poll with text", ["import", "notes.md", "--poll", "soon"], YARGS, { files: markdown, mock: mock([asCanvas(), policyIs()]) });
+  add("import: without a file", ["import"], {});
+
+  // raw, for the tools that may change something
+  add("raw: the answer of a tool that creates", ["raw", "manage.create_file", "--json", '{"title":"x","n":1.0}'], { mock: mock(asFile()), home: counted });
+  add("raw: a tool that is dropped once is called again", ["raw", "some.future_tool"], { mock: mock(rule("some.future_tool", [{ drop: true }, ok([1])])) });
+
+  // A machine on which the binary cannot say what the TypeScript would.
+  const one = ["rename", ID, "x"];
+  const VOICE = "a failure could not be reported as the TypeScript reports it here; decided before anything is sent";
+  back("speech: a language that is not recorded", one, VOICE, { mock: mock(renamed(refused)), env: { LC_ALL: "de_DE.UTF-8" } });
+  back("speech: a .env that sets the language", one, VOICE, { mock: mock(renamed(refused)), files: { ".env": "LC_ALL=ja_JP.UTF-8\n" }, env: { LC_ALL: null } });
+  back("speech: YARGS_DISABLE_WRAP", one, VOICE, { mock: mock(renamed(refused)), env: { YARGS_DISABLE_WRAP: "1" } });
+  back("speech: FORCE_COLOR", one, VOICE, { mock: mock(renamed(refused)), env: { FORCE_COLOR: "1" } });
+  for (const [what, env] of [
+    ["LC_ALL=zh_CN.UTF-8", { LC_ALL: "zh_CN.UTF-8" }],
+    ["LC_ALL=zh_TW", { LC_ALL: "zh_TW" }],
+    ["LANG=ja_JP.UTF-8", { LC_ALL: null, LANG: "ja_JP.UTF-8" }],
+    ["LC_MESSAGES before LANG", { LC_ALL: "", LC_MESSAGES: "ko_KR.UTF-8", LANG: "ja_JP.UTF-8" }],
+    ["LANGUAGE alone, a list", { LC_ALL: null, LANG: null, LANGUAGE: "zh_CN:en" }],
+    ["no language at all", { LC_ALL: null, LANG: null }],
+    ["LC_ALL=C.UTF-8", { LC_ALL: "C.UTF-8" }],
+    ["LANG=POSIX", { LC_ALL: null, LANG: "POSIX" }],
+    ["LANG=sv_SE.UTF-8, which yargs does not have", { LC_ALL: null, LANG: "sv_SE.UTF-8" }],
+    ["NO_COLOR in a pipe", { NO_COLOR: "1" }],
+    ["GITHUB_ACTIONS and CI", { GITHUB_ACTIONS: "true", CI: "true" }],
+  ]) {
+    add(`speech: ${what}: a refused call`, one, { mock: mock(renamed(refused)), env });
+    add(`speech: ${what}: a word too few`, ["read"], { env });
+    add(`speech: ${what}: two words too many`, ["read", ID, "b", "c"], { env });
+    add(`speech: ${what}: --help`, ["--help"], { env });
+  }
+
+  // yargs's own pages
+  for (const page of [
+    "tools", "raw", "ls", "list", "search", "read", "rename", "mv", "open", "cp", "copy", "delete", "rm", "info", "import", "upload", "perm", "perm get", "perm set", "space", "space list", "space create", "space ls",
+    "space mkdir", "space mkdoc", "space link", "space rm", "space move", "canvas", "canvas read", "canvas find", "canvas edit", "flowchart", "usage calibrate", "create", "upgrade",
+  ]) {
+    if (page !== "tools") add(`help: ${page} --help`, [...page.split(" "), "--help"], { home: nearlyUsedUp });
+    add(`help: ${page} -h`, [...page.split(" "), "-h"], {});
+  }
+  for (const [shell, env] of [["zsh", { SHELL: "/bin/zsh" }], ["fish", { SHELL: "/usr/bin/fish" }], ["bash", { SHELL: "/bin/bash" }], ["ZSH_NAME", { SHELL: "/bin/sh", ZSH_NAME: "zsh" }], ["none", { SHELL: null }]]) add(`cli: completion, SHELL ${shell}`, ["completion"], { env });
+  back("cli: --help and a command after it", ["--help", "read"], YARGS, {});
+  back("cli: --help twice", ["read", "--help", "-h"], YARGS, {});
+  back("cli: --help after a document", ["read", ID, "--help"], YARGS, {});
+  back("cli: --help=true", ["--help=true"], YARGS, {});
+  back("cli: -v", ["-v"], YARGS, {});
+  back("cli: --version and --help", ["--version", "--help"], YARGS, {});
+  back("cli: completion with a word after it", ["completion", "zsh"], YARGS, {});
+  back("cli: what a completion asks", ["--get-yargs-completions", "qqdocs", "sp"], YARGS, {});
+  back("cli: a number for a command", ["12"], YARGS, {});
+  back("cli: an unknown command and more", ["frobnicate", "x"], YARGS, {});
+  back("cli: a word that is there twice", ["read", ID, "x", "x"], YARGS, {});
+  back("cli: a number too many", ["read", ID, "12"], YARGS, {});
+  back("cli: sync --help also syncs", ["sync", "--help"], "it has no builder, and yargs runs it all the same", { mock: syncMock([planA], []) });
+  add("cli: an unknown command in Chinese locale", ["frobnicate"], { env: { LC_ALL: "zh_CN.UTF-8" } });
+  add("cli: a space command that is one of the first level's", ["space", "ls", "a", "ls2"], {});
 }
 
 // ── the word help ────────────────────────────────────────────────────────────
@@ -1150,7 +1605,7 @@ for (const args of [
 back("help: ls -d help", ["ls", "-d", "help"], HELP, { mock: mock([recent([planA]), rule("manage.folder_list", ok({ list: [] }))]) });
 back("help: canvas read as the value of --page", ["canvas", "read", ID, "--page", "help"], HELP, { mock: mock(rule("smartcanvas.read", ok({ content: "x" }))) });
 back("help: usage help", ["usage", "help"], HELP, {});
-back("help: sync help", ["sync", "help"], HELP, {});
+back("help: sync help", ["sync", "help"], HELP, { mock: mock([], [2]) });
 back("help: raw get_content help", ["raw", "get_content", "help"], HELP, {});
 back("help: space list help", ["space", "list", "help"], HELP, {});
 add("help: inside a value given with =, it is that value", ["space", "ls", "S", "--parent=help"], { mock: mock(rule("query_space_node", ok({ children: [] }))) });
@@ -1561,8 +2016,8 @@ add("zone: the system's zone, the day of a calibration", ["usage", "calibrate", 
   add("raw: the day nearly used up", ["raw", "manage.query_folder_meta", "--json", '{"folder_id":"usage"}'], { mock: mock(rule("manage.query_folder_meta", ok({ folder: {} }))), home: { ".qqdocs/usage.json": usageAt(94) } });
   back("raw: JSON that is a list", ["raw", "get_content", "--json", "[]"], REPORTED, {});
   back("raw: JSON with a __proto__ key", ["raw", "get_content", "--json", '{"__proto__":{"a":1},"file_id":"x"}'], "left to the JavaScript", { mock: mock(rule("get_content", ok({ content: "c" }))) });
-  back("raw: a tool in capitals", ["raw", "GET_CONTENT"], "not on the list of tools that read", { mock: mock(rule("GET_CONTENT", ok({}))) });
-  back("raw: a tool with a blank after it", ["raw", "get_content "], "not on the list of tools that read", { mock: mock(rule("get_content ", ok({}))) });
+  add("raw: a tool in capitals", ["raw", "GET_CONTENT"], { mock: mock(rule("GET_CONTENT", ok({}))) });
+  add("raw: a tool with a blank after it", ["raw", "get_content "], { mock: mock(rule("get_content ", ok({}))) });
 
   // sync
   add("sync: the home directory has a blank and Chinese in its name", ["sync"], {
@@ -1786,9 +2241,11 @@ add("zone: the system's zone, the day of a calibration", ["usage", "calibrate", 
 const ttyCases = [];
 const TTY = "stdout,stderr";
 // What goes back on a terminal although it is answered without one.
+const NO_COLOUR_THERE = "how bun and yargs take NO_COLOR on a terminal was not compared";
 const backOnATerminal = new Map(
   ["canvas find: a block without content or id", "x canvas find: ids that are not text, content with format marks, a query named find"].map((name) => [name, { handback: COLOURED, late: true }]),
 );
+for (const what of ["a refused call", "a word too few", "two words too many", "--help"]) backOnATerminal.set(`speech: NO_COLOR in a pipe: ${what}`, { handback: NO_COLOUR_THERE });
 // A time the stand-in makes up when it answers ("@now…") is kept in
 // cache.json on a terminal, a different one in each run.
 const MADE_UP_TIMES = [

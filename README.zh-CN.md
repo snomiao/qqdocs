@@ -26,7 +26,7 @@ bun add -g qqdocs     # 安装 `qqdocs` 命令行
 - `qqdocs`（标准名称）
 - `qqdoc`（容错别名）
 
-这两个命令都是原生二进制：安装时会自动选择适合 Linux、macOS 或 Windows（x64 或 arm64）的构建。在 Linux 和 macOS 上，只读命令（`tools`、`ls`、`search`、`read`、`info`、`usage`、`perm get`、`space list`、`space ls`、`canvas read`、`canvas find`、`sync`）由它直接回答，输出与 Bun 完全一致：无论是否在终端中（链接、颜色、会自行重绘的 `ls` 列表），无论时区来自 `TZ` 还是系统设置，也无论当前目录及其上级目录里的 `package.json`、`tsconfig.json`、`jsconfig.json` 是否存在，只要 Bun 读取它们时不会发出警告。无法确定的情况（Bun 会警告的项目文件、以其它写法指定的时区、在 Bun 的数据规则不同的时区里午夜前后的一小时）、Windows，以及会写入的命令，仍像以前一样运行 TypeScript，所以仍然需要 Bun。
+这两个命令都是原生二进制：安装时会自动选择适合 Linux、macOS 或 Windows（x64 或 arm64）的构建。在 Linux 和 macOS 上，除 `open` 外的所有命令（包括创建、修改和删除）以及 `--help`、`--version`、`completion` 都由它直接回答，输出与 Bun 完全一致：无论是否在终端中（链接、颜色、会自行重绘的 `ls` 列表），无论时区来自 `TZ` 还是系统设置，也无论当前目录及其上级目录里的 `package.json`、`tsconfig.json`、`jsconfig.json` 是否存在，只要 Bun 读取它们时不会发出警告。无法确定的情况（Bun 会警告的项目文件、以其它写法指定的时区、在 Bun 的数据规则不同的时区里午夜前后的一小时）、大多数写错的命令行，以及 Windows，仍像以前一样运行 TypeScript，所以仍然需要 Bun。会改动内容的请求一旦发出，就不会再交给 TypeScript，因此同一改动不会被重复发送；如果完全无法读取它的响应，程序会如实说明，并提示先查看文档再重试。设置 `QQDOCS_NO_NATIVE=1` 可让一切都由 TypeScript 运行。
 
 ## 鉴权
 

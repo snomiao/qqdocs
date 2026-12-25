@@ -25,6 +25,10 @@ net = ["dep:ureq"]
 [dependencies]
 # HTTPS client: blocking, rustls with ring and Mozilla's roots, no system TLS.
 ureq = { version = "3.5.2", default-features = false, features = ["rustls", "gzip"], optional = true }
+# The digests `import` and `delete` need: the MD5 the service asks for with a
+# file, and the SHA-256 the confirmation code is taken from.
+md-5 = { version = "0.10", default-features = false }
+sha2 = { version = "0.10", default-features = false }
 # The local day of the call counter. The zone data is compiled in, as the
 # JavaScript runtime carries its own (ICU's): the answer then does not depend
 # on which zone files a machine has installed (src/zone.rs compares every

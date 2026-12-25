@@ -270,6 +270,11 @@ fn changes_the_runtime(key: &str) -> bool {
         || key.starts_with("XDG_")
         || key.starts_with("BUN_")
         || key.starts_with("QQDOCS_")
+        // What src/spoken.rs reads: the language, the shell, the colours.
+        || key.starts_with("LANG")
+        || key.starts_with("LC_")
+        || key.starts_with("YARGS_")
+        || matches!(key.as_str(), "SHELL" | "ZSH_NAME" | "TERM" | "NO_COLOR" | "FORCE_COLOR")
         || steers_the_runtime(&key)
 }
 

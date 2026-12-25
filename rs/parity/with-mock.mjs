@@ -34,7 +34,9 @@
 //   { "rules": [ { "tool": "get_content",            // tools/call of this tool
 //                  "where": { "file_id": "abc" },    // optional: arguments to match
 //                  "replies": [ <reply>, ... ] },    // used in turn; the last one repeats
-//                { "method": "tools/list", "replies": [ ... ] } ],
+//                { "method": "tools/list", "replies": [ ... ] },
+//                { "path": "/other", "replies": [ ... ] },     // whatever is asked for there
+//                { "method": "PUT", "replies": [ ... ] } ],    // an upload
 //     "batches": [1, 2] }                            // optional, see below
 //
 // A reply is one of
@@ -43,13 +45,25 @@
 //   { "result": <value> }       the JSON-RPC result as given
 //   { "error": <value> }        a JSON-RPC error
 //   { "status": 503, "body": "...", "headers": {...} }   any HTTP response
+//                               ("reason" for other words after the status;
+//                               a "content-length" above the body's: the
+//                               connection ends in the middle of the answer)
+//   { "raw": "<string>" }       these bytes, HTTP or not, and the connection
+//                               is closed
+//   { "silent": true }          no answer, and the connection stays open
 //   { "drop": true }            the connection is closed without an answer
 //                               (the socket itself: under bun, res.destroy()
 //                               of a request that was held can send a 200)
 // A request no rule matches gets a JSON-RPC error saying so. In a reply, the
 // string "@now-90000" stands for the number of milliseconds since 1970 as of
 // 90 seconds before the reply is sent ("@now-90000@text" for the same as a
-// string of digits), for answers that are shown relative to the present.
+// string of digits), for answers that are shown relative to the present, and
+// "@uploads/…" for an address on a second server of this script, for the
+// upload `import` makes. (Tencent has uploads at another host too. On one and
+// the same, bun would send the file over the connection it has open, and
+// sends a PUT a second time, unasked, when that turns out closed.)
+//
+// "@self/…" is an address on the first server, for redirects.
 //
 // "batches" is for calls the TypeScript makes at the same time
 // (Promise.all): [1, 2] says the first request comes alone and the next two
@@ -58,6 +72,7 @@
 // one after the other waits out the hold and is logged differently.
 
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -86,6 +101,24 @@ function onlyTheStandIn() {
   }
 }
 
+/**
+ * In the --handback check the package is the runner's stand-in, which holds
+ * nothing but the entry. The binary looks at two more things of its package
+ * before it changes anything or speaks for yargs (rs/src/spoken.rs): that
+ * src/index.ts is the one it knows, and which yargs is installed. They are
+ * put there, so that the check shows who answers with the real package.
+ */
+function furnishTheStandIn() {
+  const root = process.env.QQDOCS_PACKAGE_ROOT;
+  const repo = path.resolve(here, "..", "..");
+  for (const file of ["src/index.ts", "node_modules/yargs/package.json", "package.json"]) {
+    const target = path.join(root, file);
+    if (file === "package.json" ? /"version"/.test(fs.readFileSync(target, "utf8")) : fs.existsSync(target)) continue;
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(path.join(repo, file), target);
+  }
+}
+
 /** What the program's bun needs to load the seam, beyond rs/parity/bin on PATH. */
 function seamVariables() {
   if (!isWindows || onlyTheStandIn()) return {};
@@ -108,7 +141,9 @@ let want = batches.shift() ?? 1;
 let timer = null;
 let sequence = 0;
 
-function matches(rule, call) {
+function matches(rule, call, req) {
+  if (rule.path !== undefined) return rule.path === req.url;
+  if (rule.method === "PUT" || req.method === "PUT") return rule.method === req.method;
   if ((rule.method || "tools/call") !== call?.method) return false;
   if (rule.tool !== undefined && rule.tool !== call?.params?.name) return false;
   const args = call?.params?.arguments || {};
@@ -118,6 +153,8 @@ function matches(rule, call) {
 /** Replaces the "@now±N" strings of a reply by times relative to now. */
 function timed(value) {
   if (typeof value === "string") {
+    if (value.includes("@uploads/")) return value.replace("@uploads", `http://127.0.0.1:${uploads.address().port}`);
+    if (value.includes("@self/")) return value.replace("@self", `http://127.0.0.1:${server.address().port}`);
     const stamp = /^@now([+-]\d+)(@text)?$/.exec(value);
     if (!stamp) return value;
     const ms = Date.now() + Number(stamp[1]);
@@ -135,15 +172,27 @@ function answer(entry) {
   } catch {
     // not JSON: no rule matches
   }
-  const rule = rules.find((r) => matches(r, call));
+  const rule = rules.find((r) => matches(r, call, entry.req));
   const replies = rule?.replies || [];
   const reply = replies.length
     ? replies[Math.min(rule.used++, replies.length - 1)]
     : { error: { code: -32601, message: `parity mock: no rule for ${call?.method} ${call?.params?.name ?? ""}`.trim() } };
   const { req, res } = entry;
   if (reply.drop) return req.socket.destroy();
+  if (reply.silent) return;
+  if (reply.raw !== undefined) return req.socket.end(reply.raw);
   if (reply.status !== undefined) {
-    res.writeHead(reply.status, reply.headers || {});
+    const headers = timed(reply.headers || {});
+    // "reason": the words after the status, where they are not the usual ones.
+    if (reply.reason !== undefined) res.writeHead(reply.status, reply.reason, headers);
+    else res.writeHead(reply.status, headers);
+    // A body shorter than its Content-Length: the connection ends in the
+    // middle of the answer. Not at once: bun's report of it names the
+    // functions that waited for the body, and those are others when the
+    // connection is gone before anything waits. Which of the two happens is
+    // a race then, and across a network the body is waited for.
+    const promised = Number(reply.headers?.["content-length"] ?? 0);
+    if (promised > Buffer.byteLength(reply.body ?? "")) return res.write(reply.body, () => setTimeout(() => req.socket.end(), 500));
     return res.end(reply.body ?? "");
   }
   const payload = { jsonrpc: "2.0", id: 1 };
@@ -175,11 +224,13 @@ function shownToken(value) {
   return /fake-/.test(value) && value.length <= 64 ? value : `(not a parity token, ${value.length} characters)`;
 }
 
-const server = http.createServer((req, res) => {
+const received = (req, res) => {
   const chunks = [];
   req.on("data", (chunk) => chunks.push(chunk));
   req.on("end", () => {
-    const body = Buffer.concat(chunks).toString("utf8");
+    const bytes = Buffer.concat(chunks);
+    // A file is written down by its length, as announced, and its digest.
+    const body = req.method === "PUT" ? `content-length: ${req.headers["content-length"] ?? "(none)"}, sha256: ${createHash("sha256").update(bytes).digest("hex")}` : bytes.toString("utf8");
     const line = [
       `${req.method} ${req.url}`,
       `content-type: ${req.headers["content-type"] ?? "(none)"}`,
@@ -190,9 +241,15 @@ const server = http.createServer((req, res) => {
     if (pending.length >= want) release(false);
     else if (!timer) timer = setTimeout(() => release(true), HOLD_MS);
   });
-});
+};
+const server = http.createServer(received);
+const uploads = http.createServer(received);
 
-server.listen(0, "127.0.0.1", () => {
+if (!checking && onlyTheStandIn()) furnishTheStandIn();
+
+uploads.listen(0, "127.0.0.1", () => server.listen(0, "127.0.0.1", start));
+
+function start() {
   const { port } = server.address();
   // Path and PATH are one variable on Windows: keep the name it has.
   const pathKey = Object.keys(process.env).find((name) => name.toUpperCase() === "PATH") ?? "PATH";
@@ -218,4 +275,4 @@ server.listen(0, "127.0.0.1", () => {
     finish(127);
   });
   child.on("exit", (code, signal) => finish(code ?? 128 + (os.constants.signals[signal] ?? 0)));
-});
+}
