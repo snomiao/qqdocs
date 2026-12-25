@@ -1993,6 +1993,16 @@
         "cut -f3- \"$TMPDIR/mcp.log\" | sort -u",
         "node <REPO>/rs/parity/home.mjs <HOME>"
       ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
       "handback": "a failure that is the runtime's to judge (no connection, a redirect, a date to wait for)"
     },
     {
@@ -8599,6 +8609,16 @@
         "cut -f3- \"$TMPDIR/mcp.log\" | sort -u",
         "node <REPO>/rs/parity/home.mjs <HOME>"
       ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
       "handback": "fetch's own redirect rules"
     },
     {
@@ -13858,6 +13878,1650 @@
       "setup": [
         "mkdir -p <HOME>/.qqdocs",
         "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: the connection closed in the first line of the answer",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"raw\":\"HTTP/1.1 20\"}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: the connection closed in the first line of the answer",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"create_space\",\"replies\":[{\"raw\":\"HTTP/1.1 20\"}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: the connection closed in the head of the answer",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"raw\":\"HTTP/1.1 200 OK\\r\\nContent-Type: application/js\"}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: the connection closed in the head of the answer",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"create_space\",\"replies\":[{\"raw\":\"HTTP/1.1 200 OK\\r\\nContent-Type: application/js\"}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: an answer that is not HTTP",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"raw\":\"SSH-2.0-OpenSSH\\r\\n\\r\\n\"}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: an answer that is not HTTP",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"create_space\",\"replies\":[{\"raw\":\"SSH-2.0-OpenSSH\\r\\n\\r\\n\"}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: an answer in broken chunks",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"raw\":\"HTTP/1.1 200 OK\\r\\nTransfer-Encoding: chunked\\r\\n\\r\\nzz\\r\\n{}\\r\\n0\\r\\n\\r\\n\"}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: an answer in broken chunks",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"create_space\",\"replies\":[{\"raw\":\"HTTP/1.1 200 OK\\r\\nTransfer-Encoding: chunked\\r\\n\\r\\nzz\\r\\n{}\\r\\n0\\r\\n\\r\\n\"}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: content whose text is a number",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"result\":{\"content\":[{\"type\":\"text\",\"text\":5}]}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: content whose text is a number",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"create_space\",\"replies\":[{\"result\":{\"content\":[{\"type\":\"text\",\"text\":5}]}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: content whose text is true",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"result\":{\"content\":[{\"type\":\"text\",\"text\":true}]}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: content whose text is true",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"create_space\",\"replies\":[{\"result\":{\"content\":[{\"type\":\"text\",\"text\":true}]}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: content whose text is a list of JSON",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"result\":{\"content\":[{\"type\":\"text\",\"text\":[\"{\\\"title\\\":\\\"listed\\\"}\"]}]}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: content whose text is a list of JSON",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"create_space\",\"replies\":[{\"result\":{\"content\":[{\"type\":\"text\",\"text\":[\"{\\\"title\\\":\\\"listed\\\"}\"]}]}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: content whose text is a list",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"result\":{\"content\":[{\"type\":\"text\",\"text\":[1,2]}]}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: content whose text is a list",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"create_space\",\"replies\":[{\"result\":{\"content\":[{\"type\":\"text\",\"text\":[1,2]}]}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: content whose text is an object",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"result\":{\"content\":[{\"type\":\"text\",\"text\":{\"a\":1}}]}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: content whose text is an object",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"create_space\",\"replies\":[{\"result\":{\"content\":[{\"type\":\"text\",\"text\":{\"a\":1}}]}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: HTTP 304",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"status\":304,\"headers\":{},\"body\":\"\"}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: HTTP 304",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"create_space\",\"replies\":[{\"status\":304,\"headers\":{},\"body\":\"\"}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: HTTP 307 that names no address",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"status\":307,\"headers\":{},\"body\":\"where to?\"}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: HTTP 307 that names no address",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"create_space\",\"replies\":[{\"status\":307,\"headers\":{},\"body\":\"where to?\"}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: HTTP 301 to another path",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"status\":301,\"headers\":{\"location\":\"/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: HTTP 301 to another path",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"create_space\",\"replies\":[{\"status\":301,\"headers\":{\"location\":\"/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: HTTP 301 to another host",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"status\":301,\"headers\":{\"location\":\"@uploads/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: HTTP 301 to another host",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"create_space\",\"replies\":[{\"status\":301,\"headers\":{\"location\":\"@uploads/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: HTTP 302 to another path",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"status\":302,\"headers\":{\"location\":\"/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: HTTP 302 to another path",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"create_space\",\"replies\":[{\"status\":302,\"headers\":{\"location\":\"/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: HTTP 302 to another host",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"status\":302,\"headers\":{\"location\":\"@uploads/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: HTTP 302 to another host",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"create_space\",\"replies\":[{\"status\":302,\"headers\":{\"location\":\"@uploads/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: HTTP 303 to another path",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"status\":303,\"headers\":{\"location\":\"/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: HTTP 303 to another path",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"create_space\",\"replies\":[{\"status\":303,\"headers\":{\"location\":\"/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: HTTP 303 to another host",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"status\":303,\"headers\":{\"location\":\"@uploads/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: HTTP 303 to another host",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"create_space\",\"replies\":[{\"status\":303,\"headers\":{\"location\":\"@uploads/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: HTTP 307 to another path",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"status\":307,\"headers\":{\"location\":\"/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: HTTP 307 to another path",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"create_space\",\"replies\":[{\"status\":307,\"headers\":{\"location\":\"/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: HTTP 307 to another host",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"status\":307,\"headers\":{\"location\":\"@uploads/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: HTTP 307 to another host",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"create_space\",\"replies\":[{\"status\":307,\"headers\":{\"location\":\"@uploads/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: HTTP 308 to another path",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"status\":308,\"headers\":{\"location\":\"/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: HTTP 308 to another path",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"create_space\",\"replies\":[{\"status\":308,\"headers\":{\"location\":\"/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: HTTP 308 to another host",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"status\":308,\"headers\":{\"location\":\"@uploads/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: HTTP 308 to another host",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"create_space\",\"replies\":[{\"status\":308,\"headers\":{\"location\":\"@uploads/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: a redirect relative to the address, with a fragment",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"status\":307,\"headers\":{\"location\":\"../a/.././other?x=1#y\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: a redirect relative to the address, with a fragment",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"create_space\",\"replies\":[{\"status\":307,\"headers\":{\"location\":\"../a/.././other?x=1#y\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: a redirect, then a refusal",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"status\":403,\"headers\":{},\"body\":\"not here\"}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"status\":307,\"headers\":{\"location\":\"@self/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: a redirect, then a refusal",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"status\":403,\"headers\":{},\"body\":\"not here\"}]},{\"tool\":\"create_space\",\"replies\":[{\"status\":307,\"headers\":{\"location\":\"@self/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: a redirect, then the connection closes",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"drop\":true}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"status\":307,\"headers\":{\"location\":\"@self/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: a redirect, then the connection closes",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"drop\":true}]},{\"tool\":\"create_space\",\"replies\":[{\"status\":307,\"headers\":{\"location\":\"@self/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "rename: a redirect, then HTTP 503 once",
+      "args": [
+        "rename",
+        "dFzLAbBjFuBr",
+        "New title"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"status\":503,\"headers\":{\"retry-after\":\"0\"},\"body\":\"\"},{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"status\":307,\"headers\":{\"location\":\"@self/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: a redirect, then HTTP 503 once",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/other?x=1\",\"replies\":[{\"status\":503,\"headers\":{\"retry-after\":\"0\"},\"body\":\"\"},{\"structured\":{\"title\":\"elsewhere\"}}]},{\"tool\":\"create_space\",\"replies\":[{\"status\":307,\"headers\":{\"location\":\"@self/other?x=1\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "space create: redirected in a circle",
+      "args": [
+        "space",
+        "create",
+        "A space"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"create_space\",\"replies\":[{\"status\":308,\"headers\":{\"location\":\"@self/openapi/mcp\"}}]}]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs"
       ],
       "after": [
         "cat \"$TMPDIR/mcp.log\"",
@@ -25893,6 +27557,558 @@
       ],
       "after": [
         "cut -f3- \"$TMPDIR/mcp.log\" | sort -u"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "import: the progress is text",
+      "args": [
+        "import",
+        "report.csv",
+        "--poll",
+        "250",
+        "--title",
+        "Q3"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":\"5\",\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}},{\"structured\":{\"progress\":\" 1e2 \",\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/upload/report.csv?sign=a%2Fb&x='1'\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"method\":\"PUT\",\"replies\":[{\"status\":200,\"headers\":{},\"body\":\"\"}]},{\"tool\":\"manage.async_import\",\"replies\":[{\"structured\":{\"task_id\":\"task-2\"}}]},{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":100,\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.get_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"newdoc000001\",\"policy\":0}}]},{\"tool\":\"manage.set_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"dFzLAbBjFuBr\",\"policy\":2,\"trace_id\":\"t2\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"structured\":{\"title\":\"Renamed\"}}]},{\"tool\":\"manage.move_file_to_space\",\"replies\":[{\"structured\":{\"trace_id\":\"t5\"}}]}]}"
+      },
+      "files": {
+        "report.csv": "名称,数\na,1\n"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "import: the progress is true, then 100",
+      "args": [
+        "import",
+        "report.csv",
+        "--poll",
+        "250",
+        "--title",
+        "Q3"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":true,\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}},{\"structured\":{\"progress\":100,\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/upload/report.csv?sign=a%2Fb&x='1'\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"method\":\"PUT\",\"replies\":[{\"status\":200,\"headers\":{},\"body\":\"\"}]},{\"tool\":\"manage.async_import\",\"replies\":[{\"structured\":{\"task_id\":\"task-2\"}}]},{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":100,\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.get_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"newdoc000001\",\"policy\":0}}]},{\"tool\":\"manage.set_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"dFzLAbBjFuBr\",\"policy\":2,\"trace_id\":\"t2\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"structured\":{\"title\":\"Renamed\"}}]},{\"tool\":\"manage.move_file_to_space\",\"replies\":[{\"structured\":{\"trace_id\":\"t5\"}}]}]}"
+      },
+      "files": {
+        "report.csv": "名称,数\na,1\n"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "import: the progress is a hexadecimal number",
+      "args": [
+        "import",
+        "report.csv",
+        "--poll",
+        "250",
+        "--title",
+        "Q3"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":\"0x64\",\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/upload/report.csv?sign=a%2Fb&x='1'\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"method\":\"PUT\",\"replies\":[{\"status\":200,\"headers\":{},\"body\":\"\"}]},{\"tool\":\"manage.async_import\",\"replies\":[{\"structured\":{\"task_id\":\"task-2\"}}]},{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":100,\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.get_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"newdoc000001\",\"policy\":0}}]},{\"tool\":\"manage.set_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"dFzLAbBjFuBr\",\"policy\":2,\"trace_id\":\"t2\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"structured\":{\"title\":\"Renamed\"}}]},{\"tool\":\"manage.move_file_to_space\",\"replies\":[{\"structured\":{\"trace_id\":\"t5\"}}]}]}"
+      },
+      "files": {
+        "report.csv": "名称,数\na,1\n"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "import: the progress is a list",
+      "args": [
+        "import",
+        "report.csv",
+        "--poll",
+        "250",
+        "--title",
+        "Q3"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":[5],\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}},{\"structured\":{\"progress\":[100],\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/upload/report.csv?sign=a%2Fb&x='1'\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"method\":\"PUT\",\"replies\":[{\"status\":200,\"headers\":{},\"body\":\"\"}]},{\"tool\":\"manage.async_import\",\"replies\":[{\"structured\":{\"task_id\":\"task-2\"}}]},{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":100,\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.get_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"newdoc000001\",\"policy\":0}}]},{\"tool\":\"manage.set_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"dFzLAbBjFuBr\",\"policy\":2,\"trace_id\":\"t2\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"structured\":{\"title\":\"Renamed\"}}]},{\"tool\":\"manage.move_file_to_space\",\"replies\":[{\"structured\":{\"trace_id\":\"t5\"}}]}]}"
+      },
+      "files": {
+        "report.csv": "名称,数\na,1\n"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "import: the progress is an object, then text",
+      "args": [
+        "import",
+        "report.csv",
+        "--poll",
+        "250",
+        "--title",
+        "Q3"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":{\"a\":1},\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}},{\"structured\":{\"progress\":\"100.0\",\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/upload/report.csv?sign=a%2Fb&x='1'\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"method\":\"PUT\",\"replies\":[{\"status\":200,\"headers\":{},\"body\":\"\"}]},{\"tool\":\"manage.async_import\",\"replies\":[{\"structured\":{\"task_id\":\"task-2\"}}]},{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":100,\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.get_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"newdoc000001\",\"policy\":0}}]},{\"tool\":\"manage.set_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"dFzLAbBjFuBr\",\"policy\":2,\"trace_id\":\"t2\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"structured\":{\"title\":\"Renamed\"}}]},{\"tool\":\"manage.move_file_to_space\",\"replies\":[{\"structured\":{\"trace_id\":\"t5\"}}]}]}"
+      },
+      "files": {
+        "report.csv": "名称,数\na,1\n"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "import: the progress is null, then false, then no number, then infinite",
+      "args": [
+        "import",
+        "report.csv",
+        "--poll",
+        "250",
+        "--title",
+        "Q3"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":null,\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}},{\"structured\":{\"progress\":false,\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}},{\"structured\":{\"progress\":\"1_00\",\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}},{\"structured\":{\"progress\":\"Infinity\",\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/upload/report.csv?sign=a%2Fb&x='1'\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"method\":\"PUT\",\"replies\":[{\"status\":200,\"headers\":{},\"body\":\"\"}]},{\"tool\":\"manage.async_import\",\"replies\":[{\"structured\":{\"task_id\":\"task-2\"}}]},{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":100,\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.get_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"newdoc000001\",\"policy\":0}}]},{\"tool\":\"manage.set_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"dFzLAbBjFuBr\",\"policy\":2,\"trace_id\":\"t2\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"structured\":{\"title\":\"Renamed\"}}]},{\"tool\":\"manage.move_file_to_space\",\"replies\":[{\"structured\":{\"trace_id\":\"t5\"}}]}]}"
+      },
+      "files": {
+        "report.csv": "名称,数\na,1\n"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "import: the progress is text, and it takes longer than --timeout",
+      "args": [
+        "import",
+        "report.csv",
+        "--poll",
+        "300",
+        "--timeout",
+        "1"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":\"5\"}}]},{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/upload/report.csv?sign=a%2Fb&x='1'\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"method\":\"PUT\",\"replies\":[{\"status\":200,\"headers\":{},\"body\":\"\"}]},{\"tool\":\"manage.async_import\",\"replies\":[{\"structured\":{\"task_id\":\"task-2\"}}]},{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":100,\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.get_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"newdoc000001\",\"policy\":0}}]},{\"tool\":\"manage.set_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"dFzLAbBjFuBr\",\"policy\":2,\"trace_id\":\"t2\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"structured\":{\"title\":\"Renamed\"}}]},{\"tool\":\"manage.move_file_to_space\",\"replies\":[{\"structured\":{\"trace_id\":\"t5\"}}]}]}"
+      },
+      "files": {
+        "report.csv": "名称,数\na,1\n"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs"
+      ],
+      "after": [
+        "cut -f3- \"$TMPDIR/mcp.log\" | sort -u"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "import: an upload address with blanks around it",
+      "args": [
+        "import",
+        "report.csv"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\" \\n@uploads/upload/a?x=1 \\t\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/upload/report.csv?sign=a%2Fb&x='1'\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"method\":\"PUT\",\"replies\":[{\"status\":200,\"headers\":{},\"body\":\"\"}]},{\"tool\":\"manage.async_import\",\"replies\":[{\"structured\":{\"task_id\":\"task-2\"}}]},{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":100,\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.get_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"newdoc000001\",\"policy\":0}}]},{\"tool\":\"manage.set_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"dFzLAbBjFuBr\",\"policy\":2,\"trace_id\":\"t2\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"structured\":{\"title\":\"Renamed\"}}]},{\"tool\":\"manage.move_file_to_space\",\"replies\":[{\"structured\":{\"trace_id\":\"t5\"}}]}]}"
+      },
+      "files": {
+        "report.csv": "名称,数\na,1\n"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "import: an upload address with a line end in it",
+      "args": [
+        "import",
+        "report.csv"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/upload/a\\nb\\tc\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/upload/report.csv?sign=a%2Fb&x='1'\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"method\":\"PUT\",\"replies\":[{\"status\":200,\"headers\":{},\"body\":\"\"}]},{\"tool\":\"manage.async_import\",\"replies\":[{\"structured\":{\"task_id\":\"task-2\"}}]},{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":100,\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.get_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"newdoc000001\",\"policy\":0}}]},{\"tool\":\"manage.set_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"dFzLAbBjFuBr\",\"policy\":2,\"trace_id\":\"t2\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"structured\":{\"title\":\"Renamed\"}}]},{\"tool\":\"manage.move_file_to_space\",\"replies\":[{\"structured\":{\"trace_id\":\"t5\"}}]}]}"
+      },
+      "files": {
+        "report.csv": "名称,数\na,1\n"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "import: an upload address with dots in it",
+      "args": [
+        "import",
+        "report.csv"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/x/../upload/./a/%2E%2e/b/.\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/upload/report.csv?sign=a%2Fb&x='1'\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"method\":\"PUT\",\"replies\":[{\"status\":200,\"headers\":{},\"body\":\"\"}]},{\"tool\":\"manage.async_import\",\"replies\":[{\"structured\":{\"task_id\":\"task-2\"}}]},{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":100,\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.get_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"newdoc000001\",\"policy\":0}}]},{\"tool\":\"manage.set_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"dFzLAbBjFuBr\",\"policy\":2,\"trace_id\":\"t2\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"structured\":{\"title\":\"Renamed\"}}]},{\"tool\":\"manage.move_file_to_space\",\"replies\":[{\"structured\":{\"trace_id\":\"t5\"}}]}]}"
+      },
+      "files": {
+        "report.csv": "名称,数\na,1\n"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "import: an upload address with backslashes in it",
+      "args": [
+        "import",
+        "report.csv"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/upload\\\\a?b\\\\c\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/upload/report.csv?sign=a%2Fb&x='1'\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"method\":\"PUT\",\"replies\":[{\"status\":200,\"headers\":{},\"body\":\"\"}]},{\"tool\":\"manage.async_import\",\"replies\":[{\"structured\":{\"task_id\":\"task-2\"}}]},{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":100,\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.get_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"newdoc000001\",\"policy\":0}}]},{\"tool\":\"manage.set_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"dFzLAbBjFuBr\",\"policy\":2,\"trace_id\":\"t2\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"structured\":{\"title\":\"Renamed\"}}]},{\"tool\":\"manage.move_file_to_space\",\"replies\":[{\"structured\":{\"trace_id\":\"t5\"}}]}]}"
+      },
+      "files": {
+        "report.csv": "名称,数\na,1\n"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "import: an upload address with two slashes at its start",
+      "args": [
+        "import",
+        "report.csv"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads//upload//a\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/upload/report.csv?sign=a%2Fb&x='1'\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"method\":\"PUT\",\"replies\":[{\"status\":200,\"headers\":{},\"body\":\"\"}]},{\"tool\":\"manage.async_import\",\"replies\":[{\"structured\":{\"task_id\":\"task-2\"}}]},{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":100,\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.get_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"newdoc000001\",\"policy\":0}}]},{\"tool\":\"manage.set_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"dFzLAbBjFuBr\",\"policy\":2,\"trace_id\":\"t2\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"structured\":{\"title\":\"Renamed\"}}]},{\"tool\":\"manage.move_file_to_space\",\"replies\":[{\"structured\":{\"trace_id\":\"t5\"}}]}]}"
+      },
+      "files": {
+        "report.csv": "名称,数\na,1\n"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "import: an upload address with characters to be written with %",
+      "args": [
+        "import",
+        "report.csv"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/upload/a b\\\"|^`{}[]é%zz'?a b\\\"|^`{}é%zz'#c\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/upload/report.csv?sign=a%2Fb&x='1'\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"method\":\"PUT\",\"replies\":[{\"status\":200,\"headers\":{},\"body\":\"\"}]},{\"tool\":\"manage.async_import\",\"replies\":[{\"structured\":{\"task_id\":\"task-2\"}}]},{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":100,\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.get_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"newdoc000001\",\"policy\":0}}]},{\"tool\":\"manage.set_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"dFzLAbBjFuBr\",\"policy\":2,\"trace_id\":\"t2\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"structured\":{\"title\":\"Renamed\"}}]},{\"tool\":\"manage.move_file_to_space\",\"replies\":[{\"structured\":{\"trace_id\":\"t5\"}}]}]}"
+      },
+      "files": {
+        "report.csv": "名称,数\na,1\n"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "import: an upload address with a control character in it",
+      "args": [
+        "import",
+        "report.csv"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/upload/a\\u0001b\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/upload/report.csv?sign=a%2Fb&x='1'\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"method\":\"PUT\",\"replies\":[{\"status\":200,\"headers\":{},\"body\":\"\"}]},{\"tool\":\"manage.async_import\",\"replies\":[{\"structured\":{\"task_id\":\"task-2\"}}]},{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":100,\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.get_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"newdoc000001\",\"policy\":0}}]},{\"tool\":\"manage.set_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"dFzLAbBjFuBr\",\"policy\":2,\"trace_id\":\"t2\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"structured\":{\"title\":\"Renamed\"}}]},{\"tool\":\"manage.move_file_to_space\",\"replies\":[{\"structured\":{\"trace_id\":\"t5\"}}]}]}"
+      },
+      "files": {
+        "report.csv": "名称,数\na,1\n"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "import: an upload address with a blank after it, and the upload is dropped",
+      "args": [
+        "import",
+        "report.csv"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/upload/a \",\"file_key\":\"k\",\"task_id\":\"t\"}}]},{\"method\":\"PUT\",\"replies\":[{\"drop\":true}]}]}"
+      },
+      "files": {
+        "report.csv": "名称,数\na,1\n"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "import: the upload is redirected with HTTP 302",
+      "args": [
+        "import",
+        "report.csv"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/elsewhere\",\"replies\":[{\"status\":200,\"headers\":{},\"body\":\"\"}]},{\"method\":\"PUT\",\"replies\":[{\"status\":302,\"headers\":{\"location\":\"@self/elsewhere\"}}]},{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/upload/report.csv?sign=a%2Fb&x='1'\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"method\":\"PUT\",\"replies\":[{\"status\":200,\"headers\":{},\"body\":\"\"}]},{\"tool\":\"manage.async_import\",\"replies\":[{\"structured\":{\"task_id\":\"task-2\"}}]},{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":100,\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.get_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"newdoc000001\",\"policy\":0}}]},{\"tool\":\"manage.set_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"dFzLAbBjFuBr\",\"policy\":2,\"trace_id\":\"t2\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"structured\":{\"title\":\"Renamed\"}}]},{\"tool\":\"manage.move_file_to_space\",\"replies\":[{\"structured\":{\"trace_id\":\"t5\"}}]}]}"
+      },
+      "files": {
+        "report.csv": "名称,数\na,1\n"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "import: the upload is redirected with HTTP 303",
+      "args": [
+        "import",
+        "report.csv"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/elsewhere\",\"replies\":[{\"status\":200,\"headers\":{},\"body\":\"\"}]},{\"method\":\"PUT\",\"replies\":[{\"status\":303,\"headers\":{\"location\":\"@self/elsewhere\"}}]},{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/upload/report.csv?sign=a%2Fb&x='1'\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"method\":\"PUT\",\"replies\":[{\"status\":200,\"headers\":{},\"body\":\"\"}]},{\"tool\":\"manage.async_import\",\"replies\":[{\"structured\":{\"task_id\":\"task-2\"}}]},{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":100,\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.get_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"newdoc000001\",\"policy\":0}}]},{\"tool\":\"manage.set_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"dFzLAbBjFuBr\",\"policy\":2,\"trace_id\":\"t2\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"structured\":{\"title\":\"Renamed\"}}]},{\"tool\":\"manage.move_file_to_space\",\"replies\":[{\"structured\":{\"trace_id\":\"t5\"}}]}]}"
+      },
+      "files": {
+        "report.csv": "名称,数\na,1\n"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
+      ],
+      "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "import: the upload is redirected with HTTP 307",
+      "args": [
+        "import",
+        "report.csv"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"path\":\"/elsewhere\",\"replies\":[{\"status\":200,\"headers\":{},\"body\":\"\"}]},{\"method\":\"PUT\",\"replies\":[{\"status\":307,\"headers\":{\"location\":\"@self/elsewhere\"}}]},{\"tool\":\"manage.pre_import\",\"replies\":[{\"structured\":{\"upload_url\":\"@uploads/upload/report.csv?sign=a%2Fb&x='1'\",\"file_key\":\"key/1\",\"task_id\":\"task-1\"}}]},{\"method\":\"PUT\",\"replies\":[{\"status\":200,\"headers\":{},\"body\":\"\"}]},{\"tool\":\"manage.async_import\",\"replies\":[{\"structured\":{\"task_id\":\"task-2\"}}]},{\"tool\":\"manage.import_progress\",\"replies\":[{\"structured\":{\"progress\":100,\"file_id\":\"imported0001\",\"file_name\":\"report.csv\",\"file_url\":\"https://docs.qq.com/sheet/Imported\"}}]},{\"tool\":\"manage.get_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"newdoc000001\",\"policy\":0}}]},{\"tool\":\"manage.set_privilege\",\"replies\":[{\"structured\":{\"file_id\":\"dFzLAbBjFuBr\",\"policy\":2,\"trace_id\":\"t2\"}}]},{\"tool\":\"manage.rename_file_title\",\"replies\":[{\"structured\":{\"title\":\"Renamed\"}}]},{\"tool\":\"manage.move_file_to_space\",\"replies\":[{\"structured\":{\"trace_id\":\"t5\"}}]}]}"
+      },
+      "files": {
+        "report.csv": "名称,数\na,1\n"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "normalize": [
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/openapi/mcp\"",
+          "\"<STAND-IN>/openapi/mcp\""
+        ],
+        [
+          "\"http://127\\.0\\.0\\.1:\\d+/upload/",
+          "\"<UPLOADS>/upload/"
+        ]
       ],
       "handback": {
         "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"

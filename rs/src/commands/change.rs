@@ -71,11 +71,11 @@ impl Changes<'_> {
 
     /// The command's `call`-th call, whose failure ends it.
     pub fn call(&mut self, call: usize, tool: &str, args: Json, again: bool) -> Done<Json> {
-        self.try_call(tool, args, again)?.map_err(|fault| self.fail(call, fault, self.mcp.url()))
+        self.try_call(tool, args, again)?.map_err(|fault| self.fail(call, fault))
     }
 
-    pub fn fail(&self, call: usize, fault: Fault, url: &str) -> Stop {
-        Stop::Failed(self.voice.failure(self.page, self.id, call, &fault, url))
+    pub fn fail(&self, call: usize, fault: Fault) -> Stop {
+        Stop::Failed(self.voice.failure(self.page, self.id, call, &fault))
     }
 
     /// `answer.key`, where the answer to the `call`-th call may be null: the
@@ -89,7 +89,7 @@ impl Changes<'_> {
     }
 
     pub fn null(&self, call: usize) -> Stop {
-        self.fail(call, Fault::Known(FaultKind::Null, None), self.mcp.url())
+        self.fail(call, Fault::Known(FaultKind::Null, None))
     }
 
     /// Writes down what has happened so far: the TypeScript counts a call as
@@ -193,9 +193,9 @@ pub fn policy_lines(changes: &mut Changes, file_id: Option<&Json>, requested: Op
         failed = changes.try_call("manage.set_privilege", set_policy(file_id, policy), AGAIN)?.err();
     }
     let line = match failed {
-        Some(fault) => Err(fault.message()),
+        Some(fault) => Err(changes.voice.message(&fault)),
         None => match changes.try_call("manage.get_privilege", arguments([("file_id", file_id.cloned())]), AGAIN)? {
-            Err(fault) => Err(fault.message()),
+            Err(fault) => Err(changes.voice.message(&fault)),
             Ok(Json::Null) => Err("null is not an object (evaluating 'permission.policy')".to_string()),
             Ok(permission) => Ok(super::perm::policy_label(permission.prop("policy").map_err(|_| HandBack)?)?),
         },

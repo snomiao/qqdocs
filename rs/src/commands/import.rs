@@ -12,6 +12,7 @@ use crate::args::{Kind, Opt, Spec};
 use crate::env::{HandBack, Res};
 use crate::json::{self, Json};
 use crate::mcp::{Fault, FaultKind};
+use crate::url::Address;
 
 pub struct Args {
     path: String,
@@ -145,12 +146,8 @@ fn upload(changes: &mut Changes, args: &Args, name: &str, bytes: &[u8]) -> Done<
     let prepared = changes.call(1, "manage.pre_import", file([("file_key", None), ("task_id", None)]), ONCE)?;
     changes.show();
     let target = changes.read(1, &prepared, "upload_url")?;
-    let address = target.as_ref().and_then(Json::as_str).and_then(address).ok_or_else(|| other(changes, "the service named no address to upload the file to"))?;
-    if changes.mcp.url().starts_with("http://127.0.0.1:") && !address.starts_with("http://127.0.0.1:") {
-        // A parity run: nothing may leave this machine.
-        return Err(other(changes, "a parity run uploads to 127.0.0.1 only"));
-    }
-    changes.mcp.upload(&address, bytes)?.map_err(|fault| changes.fail(2, fault, &address))?;
+    let address = target.as_ref().and_then(Json::as_str).and_then(|url| Address::parse(url, None)).ok_or_else(|| other(changes, "the service named no address to upload the file to"))?;
+    changes.mcp.upload(&address, bytes)?.map_err(|fault| changes.fail(2, fault))?;
     let key = changes.read(1, &prepared, "file_key")?;
     let task = changes.read(1, &prepared, "task_id")?;
     let started = changes.call(3, "manage.async_import", file([("file_key", key), ("task_id", task)]), ONCE)?;
@@ -175,62 +172,37 @@ fn wait(changes: &mut Changes, args: &Args, task: Option<Json>) -> Done<Json> {
     loop {
         let answer = changes.call(4, "manage.import_progress", arguments([("task_id", task.clone())]), AGAIN)?;
         let progress = changes.read(4, &answer, "progress")?;
-        if progress != last {
+        // (`!==`: a list or an object is never the one of the answer before.)
+        if progress != last || matches!(progress, Some(Json::Arr(_) | Json::Obj(_))) {
             changes.log(&format!("Progress: {}%", text(progress.as_ref())?));
             changes.show();
             last = progress.clone();
         }
         // `(progress.progress ?? 0) >= 100`
-        let reached = match &progress {
-            None | Some(Json::Null) => false,
-            Some(Json::Num(progress)) => *progress >= 100.0,
-            Some(_) => return Err(Stop::HandBack),
-        };
-        if reached {
+        if progress.as_ref().map_or(Ok(0.0), number)? >= 100.0 {
             return Ok(answer);
         }
         if started.elapsed().as_millis() as f64 >= timeout {
             let at = text(progress.filter(|progress| !matches!(progress, Json::Null)).as_ref().or(Some(&Json::Num(0.0))))?;
             let message = format!("Import timed out after {}ms (last progress: {at}%).", json::number_to_string(timeout));
-            return Err(changes.fail(0, Fault::Known(FaultKind::TimedOut, Some(message)), ""));
+            return Err(changes.fail(0, Fault::Known(FaultKind::TimedOut, Some(message))));
         }
         std::thread::sleep(Duration::from_millis(pause as u64));
     }
 }
 
-fn other(changes: &Changes, why: &str) -> Stop {
-    changes.fail(0, Fault::Other(why.to_string()), "")
+/// What JavaScript makes of a value it compares with a number.
+fn number(value: &Json) -> Res<f64> {
+    Ok(match value {
+        Json::Null => 0.0,
+        Json::Bool(value) => f64::from(u8::from(*value)),
+        Json::Num(value) => *value,
+        Json::Str(_) | Json::Arr(_) | Json::Obj(_) => json::js_number(&text(Some(value))?),
+    })
 }
 
-/// The address as fetch asks for it: what an address may not hold is written
-/// with `%`, as the URL standard has it, and what follows a `#` stays here.
-/// (An upload address is signed; every other character has to stay.)
-fn address(url: &str) -> Option<String> {
-    let url = url.split('#').next()?;
-    let (scheme, rest) = url.split_once("://")?;
-    let end = rest.find(['/', '?']).unwrap_or(rest.len());
-    let (host, tail) = rest.split_at(end);
-    let plain_host = !host.is_empty() && host.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'-' | b':'));
-    // `.` and `..` in the path, and `\`, are resolved by rules of their own.
-    let (path, query) = tail.split_once('?').map_or((tail, None), |(path, query)| (path, Some(query)));
-    let odd_path = path.contains('\\') || path.split('/').any(|part| matches!(part.to_ascii_lowercase().replace("%2e", ".").as_str(), "." | ".."));
-    if !matches!(scheme, "http" | "https") || !plain_host || odd_path || tail.bytes().any(|b| b < 0x20 || b == 0x7f) {
-        return None;
-    }
-    let encoded = |text: &str, also: &str| {
-        let mut out = String::new();
-        for c in text.chars() {
-            if c.is_ascii() && !" \"<>".contains(c) && !also.contains(c) {
-                out.push(c);
-            } else {
-                c.encode_utf8(&mut [0; 4]).bytes().for_each(|b| out.push_str(&format!("%{b:02X}")));
-            }
-        }
-        out
-    };
-    let path = if path.is_empty() { "/".to_string() } else { encoded(path, "`{}^") };
-    let query = query.map_or(String::new(), |query| format!("?{}", encoded(query, "'")));
-    Some(format!("{scheme}://{host}{path}{query}"))
+fn other(changes: &Changes, why: &str) -> Stop {
+    changes.fail(0, Fault::Other(why.to_string()))
 }
 
 #[cfg(test)]
@@ -245,22 +217,6 @@ mod tests {
         }
         for path in ["a/", ".", "x/..", ""] {
             assert_eq!(name_of(path), None, "{path}");
-        }
-    }
-
-    #[test]
-    fn addresses_are_written_as_fetch_writes_them() {
-        for (given, asked) in [
-            ("https://a.example.com/k/f.txt?sign=q%2Fz&x=1", Some("https://a.example.com/k/f.txt?sign=q%2Fz&x=1")),
-            ("http://127.0.0.1:80/a b/预.txt?n='x' y", Some("http://127.0.0.1:80/a%20b/%E9%A2%84.txt?n=%27x%27%20y")),
-            ("https://a.example.com?x#y", Some("https://a.example.com/?x")),
-            ("https://a.example.com/a|b[c]", Some("https://a.example.com/a|b[c]")),
-            ("https://a.example.com/a/../b", None),
-            ("https://user@a.example.com/", None),
-            ("ftp://a.example.com/", None),
-            ("/upload", None),
-        ] {
-            assert_eq!(address(given).as_deref(), asked, "{given}");
         }
     }
 }

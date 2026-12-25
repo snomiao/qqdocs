@@ -37,11 +37,6 @@ impl Seen {
         self.line = input[..end.unwrap_or(input.len()).min(MAX_LINE)].to_vec();
     }
 
-    /// Any part of an answer has arrived.
-    pub fn answered(&self) -> bool {
-        !self.line.is_empty() || self.line_ended
-    }
-
     /// `res.statusText`: what follows `HTTP/1.1 503 `.
     pub fn reason(&self) -> String {
         let line: String = self.line.iter().map(|b| *b as char).collect();
@@ -116,9 +111,8 @@ mod tests {
             seen.read(&line.as_bytes()[..9]);
             seen.read(line.as_bytes());
             seen.read(b"HTTP/1.1 200 not the first line\r\n");
-            assert!(seen.answered());
             assert_eq!(seen.reason(), reason, "{line:?}");
         }
-        assert!(!Seen::default().answered());
+        assert_eq!(Seen::default().reason(), "");
     }
 }

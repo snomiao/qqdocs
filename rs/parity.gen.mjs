@@ -154,7 +154,7 @@ function make(name, args, o) {
   const handback = typeof o.handback === "string" ? o.handback : { ...(o.handback || {}), win32: WINDOWS };
   // bun reports a connection that failed with the address asked, and the
   // stand-in listens on a free port, another one in each run.
-  const fails = (o.mock?.rules ?? []).some(({ replies }) => replies.some((reply) => reply.drop || reply.headers?.["content-length"]));
+  const fails = (o.mock?.rules ?? []).some(({ replies }) => replies.some((reply) => reply.drop || reply.raw || reply.headers?.["content-length"] || reply.headers?.location));
   const normalize = [...(o.normalize || []), ...(fails ? [['"http://127\\.0\\.0\\.1:\\d+/openapi/mcp"', '"<STAND-IN>/openapi/mcp"'], ['"http://127\\.0\\.0\\.1:\\d+/upload/', '"<UPLOADS>/upload/']] : [])];
   const skip = { ...(o.skip || {}) };
   if (setup.some((line) => /(^|[;&|] *)ln -s /.test(line))) skip.win32 = SYMLINK;
@@ -1208,12 +1208,38 @@ for (const args of [
     ["content that is long and not JSON", { text: `Error: ${"far too much text ".repeat(20)}` }],
     ["the connection closed without an answer", { drop: true }],
     ["the connection closed in the middle of the answer", { status: 200, headers: { "content-length": "4000" }, body: '{"jsonrpc":"2.0",' }],
+    ["the connection closed in the first line of the answer", { raw: "HTTP/1.1 20" }],
+    ["the connection closed in the head of the answer", { raw: "HTTP/1.1 200 OK\r\nContent-Type: application/js" }],
+    ["an answer that is not HTTP", { raw: "SSH-2.0-OpenSSH\r\n\r\n" }],
+    ["an answer in broken chunks", { raw: "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n{}\r\n0\r\n\r\n" }],
+    ["content whose text is a number", { result: { content: [{ type: "text", text: 5 }] } }],
+    ["content whose text is true", { result: { content: [{ type: "text", text: true }] } }],
+    ["content whose text is a list of JSON", { result: { content: [{ type: "text", text: ['{"title":"listed"}'] }] } }],
+    ["content whose text is a list", { result: { content: [{ type: "text", text: [1, 2] }] } }],
+    ["content whose text is an object", { result: { content: [{ type: "text", text: { a: 1 } }] } }],
+    ["HTTP 304", http(304)],
+    ["HTTP 307 that names no address", http(307, undefined, "where to?")],
   ];
   // A command that is tried again after a closed connection, and one that is not.
   for (const [what, reply] of answers) {
     add(`rename: ${what}`, ["rename", ID, "New title"], { mock: mock(renamed(reply)), home: counted });
     add(`space create: ${what}`, ["space", "create", "A space"], { mock: mock(rule("create_space", reply)), home: counted });
   }
+  // An answer that leads elsewhere: to the same host, which gets the token
+  // again, or to another; with the request as it was, or only asking.
+  const away = (status, location, reply = ok({ title: "elsewhere" })) => (own) => mock([{ path: "/other?x=1", replies: [].concat(reply) }, own({ status, headers: { location } })]);
+  for (const [what, make] of [
+    ...[301, 302, 303, 307, 308].flatMap((status) => [[`HTTP ${status} to another path`, away(status, "/other?x=1")], [`HTTP ${status} to another host`, away(status, "@uploads/other?x=1")]]),
+    ["a redirect relative to the address, with a fragment", away(307, "../a/.././other?x=1#y")],
+    ["a redirect, then a refusal", away(307, "@self/other?x=1", http(403, undefined, "not here"))],
+    ["a redirect, then the connection closes", away(307, "@self/other?x=1", { drop: true })],
+    ["a redirect, then HTTP 503 once", away(307, "@self/other?x=1", [http(503, 0), ok({ title: "elsewhere" })])],
+  ]) {
+    add(`rename: ${what}`, ["rename", ID, "New title"], { mock: make(renamed), home: counted });
+    add(`space create: ${what}`, ["space", "create", "A space"], { mock: make((reply) => rule("create_space", reply)), home: counted });
+  }
+  add("space create: redirected in a circle", ["space", "create", "A space"], { mock: mock(rule("create_space", { status: 308, headers: { location: "@self/openapi/mcp" } })) });
+
   // The other commands: the shortest list that reaches every report.
   const single = [
     ["cp", ["cp", ID], "manage.copy_file"],
@@ -1475,6 +1501,24 @@ for (const args of [
   add("import: progress is printed as it changes", ["import", "report.csv", "--poll", "250"], { files: csv, mock: but(progress([ok({ progress: 0 }), ok({ progress: 0 }), ok({ progress: 40.5 }), ok({}), ok({ progress: 99 }), ok(imported)])), home: counted });
   add("import: it takes longer than --timeout", ["import", "report.csv", "--poll", "250", "--timeout", "600"], { files: csv, mock: but(progress(ok({ progress: 5 }))), racyCount: true, requests: DISTINCT_REQUESTS });
   add("import: it takes longer than --timeout, without a word of progress", ["import", "report.csv", "--poll", "300", "--timeout", "1"], { files: csv, mock: but(progress(ok({}))), racyCount: true, requests: DISTINCT_REQUESTS });
+  // The service declares a number. JavaScript compares what it gets with one.
+  for (const [what, values] of [
+    ["is text", ["5", " 1e2 "]], ["is true, then 100", [true, 100]], ["is a hexadecimal number", ["0x64"]], ["is a list", [[5], [100]]], ["is an object, then text", [{ a: 1 }, "100.0"]], ["is null, then false, then no number, then infinite", [null, false, "1_00", "Infinity"]],
+  ]) {
+    add(`import: the progress ${what}`, ["import", "report.csv", "--poll", "250", "--title", "Q3"], { files: csv, mock: but(progress(values.map((value) => ok({ ...imported, progress: value })))), home: counted });
+  }
+  add("import: the progress is text, and it takes longer than --timeout", ["import", "report.csv", "--poll", "300", "--timeout", "1"], { files: csv, mock: but(progress(ok({ progress: "5" }))), racyCount: true, requests: DISTINCT_REQUESTS });
+  // The address to upload to, in the forms fetch corrects.
+  for (const [what, url] of [
+    ["blanks around it", " \n@uploads/upload/a?x=1 \t"], ["a line end in it", "@uploads/upload/a\nb\tc"], ["dots in it", "@uploads/x/../upload/./a/%2E%2e/b/."], ["backslashes in it", "@uploads/upload\\a?b\\c"],
+    ["two slashes at its start", "@uploads//upload//a"], ["characters to be written with %", "@uploads/upload/a b\"|^`{}[]é%zz'?a b\"|^`{}é%zz'#c"], ["a control character in it", "@uploads/upload/a\u0001b\u007f"],
+  ]) {
+    add(`import: an upload address with ${what}`, ["import", "report.csv"], { files: csv, mock: but(prepare(ok({ upload_url: url, file_key: "key/1", task_id: "task-1" }))), home: counted });
+  }
+  add("import: an upload address with a blank after it, and the upload is dropped", ["import", "report.csv"], { files: csv, mock: mock([prepare(ok({ upload_url: "@uploads/upload/a ", file_key: "k", task_id: "t" })), put({ drop: true })]), home: counted });
+  for (const status of [302, 303, 307]) {
+    add(`import: the upload is redirected with HTTP ${status}`, ["import", "report.csv"], { files: csv, mock: { rules: [{ path: "/elsewhere", replies: [http(200)] }, ...but(put({ status, headers: { location: "@self/elsewhere" } })).rules] }, home: counted });
+  }
   add("import: the finished import says little", ["import", "report.csv"], { files: csv, mock: but(progress(ok({ progress: 100 }))) });
   for (const [step, make] of [["preparing it", prepare], ["starting it", start], ["asking for its progress", progress]]) {
     for (const [what, reply] of [["is refused", refused], ["is answered with null", ok(null)], ["is dropped", { drop: true }], ["is not JSON", { text: "x" }], ["is answered with HTTP 503", http(503, 0, "busy")]]) {

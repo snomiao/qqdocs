@@ -172,8 +172,10 @@ const FAULTS = [
   { id: "NoResult", reply: {} },
   { id: "NullResult", reply: { result: null } },
   { id: "Text", reply: { text: MARK }, message: (tool) => `MCP tool "${tool}" returned non-JSON content: JSON Parse error: Unexpected identifier "What": ${MARK}` },
+  { id: "NotText", reply: { result: { content: [{ type: "text", text: {} }] } } },
   { id: "Dropped", reply: { drop: true } },
   { id: "Cut", reply: { status: 200, headers: { "content-length": "100" }, body: "{" } },
+  { id: "Garbled", reply: { raw: "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n{}\r\n0\r\n\r\n" }, message: /^InvalidHTTPResponse fetching "http:/ },
   // Not the call: the answer is null, and the command reads a property of it.
   { id: "Null", reply: ok(null) },
 ];
@@ -229,8 +231,8 @@ const failures = (await each(jobs, async (job) => {
     return [frame[1], frame[2].slice(REPO.length + 1), Number(frame[3]), Number(frame[4])];
   });
   const expected = typeof fault.message === "function" ? fault.message(tool) : fault.message;
-  if (expected !== undefined) must(message === expected, `${name}: the message is ${message}`);
-  must((more !== "") === (fault.id === "Dropped" || fault.id === "Cut"), `${name}: more than a message\n${more}`);
+  if (expected !== undefined) must(expected instanceof RegExp ? expected.test(message) : message === expected, `${name}: the message is ${message}`);
+  must((more !== "") === ["Dropped", "Cut", "Garbled"].includes(fault.id), `${name}: more than a message\n${more}`);
   // The same lines in colour: up to the name of the error.
   const colouredHelp = `\x1b[0m\x1b[31m${helps.get(`en ${command.page}`)}\x1b[0m\n`;
   must(coloured.stderr.startsWith(colouredHelp), `${name}: the coloured report does not start with the help`);
@@ -241,6 +243,17 @@ const failures = (await each(jobs, async (job) => {
   excerpts.set(pair, true);
   return { command: command.id, call, fault: fault.id, error, message: expected === undefined ? message : null, pair, frames };
 })).filter(Boolean);
+
+/**
+ * bun gives up on a silent connection after five or six minutes, or after as
+ * many seconds as a variable of its own says. The report names no line.
+ */
+const silent = await each([{}, { FORCE_COLOR: "1" }], async (env) => {
+  const { code, stderr } = await run(["cp", ID], { mock: { rules: [{ tool: "manage.copy_file", replies: [{ silent: true }] }] }, env: { ...env, BUN_CONFIG_HTTP_IDLE_TIMEOUT: "5" } });
+  const at = stderr.search(/(\x1b\[[\d;]*m)*DOMException/);
+  must(code === 1 && at > 0 && stderr.includes("The operation timed out."), `silence: exit ${code}\n${stderr}`);
+  return stderr.slice(at);
+});
 
 fs.rmSync(work, { recursive: true, force: true });
 
@@ -275,6 +288,9 @@ const lines = [
     return `    Excerpt {\n        plain: ${str(plain)},\n        coloured: ${str(coloured)},\n    },`;
   }),
   "];",
+  "",
+  "/// What bun says when it gives up on a silent connection.",
+  `pub static SILENT: Excerpt = Excerpt {\n    plain: ${str(silent[0])},\n    coloured: ${str(silent[1])},\n};`,
   "",
   "pub static FAILURES: &[Failure] = &[",
   ...failures.map(

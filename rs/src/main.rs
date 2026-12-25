@@ -20,6 +20,7 @@ mod spoken;
 // the file was copied from.
 #[allow(dead_code)]
 mod update_check;
+mod url;
 mod usage;
 #[cfg(feature = "net")]
 mod wire;

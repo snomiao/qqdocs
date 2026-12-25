@@ -35,6 +35,7 @@
 //                  "where": { "file_id": "abc" },    // optional: arguments to match
 //                  "replies": [ <reply>, ... ] },    // used in turn; the last one repeats
 //                { "method": "tools/list", "replies": [ ... ] },
+//                { "path": "/other", "replies": [ ... ] },     // whatever is asked for there
 //                { "method": "PUT", "replies": [ ... ] } ],    // an upload
 //     "batches": [1, 2] }                            // optional, see below
 //
@@ -47,6 +48,9 @@
 //                               ("reason" for other words after the status;
 //                               a "content-length" above the body's: the
 //                               connection ends in the middle of the answer)
+//   { "raw": "<string>" }       these bytes, HTTP or not, and the connection
+//                               is closed
+//   { "silent": true }          no answer, and the connection stays open
 //   { "drop": true }            the connection is closed without an answer
 //                               (the socket itself: under bun, res.destroy()
 //                               of a request that was held can send a 200)
@@ -58,6 +62,8 @@
 // upload `import` makes. (Tencent has uploads at another host too. On one and
 // the same, bun would send the file over the connection it has open, and
 // sends a PUT a second time, unasked, when that turns out closed.)
+//
+// "@self/…" is an address on the first server, for redirects.
 //
 // "batches" is for calls the TypeScript makes at the same time
 // (Promise.all): [1, 2] says the first request comes alone and the next two
@@ -136,6 +142,7 @@ let timer = null;
 let sequence = 0;
 
 function matches(rule, call, req) {
+  if (rule.path !== undefined) return rule.path === req.url;
   if (rule.method === "PUT" || req.method === "PUT") return rule.method === req.method;
   if ((rule.method || "tools/call") !== call?.method) return false;
   if (rule.tool !== undefined && rule.tool !== call?.params?.name) return false;
@@ -146,7 +153,8 @@ function matches(rule, call, req) {
 /** Replaces the "@now±N" strings of a reply by times relative to now. */
 function timed(value) {
   if (typeof value === "string") {
-    if (value.startsWith("@uploads/")) return `http://127.0.0.1:${uploads.address().port}${value.slice("@uploads".length)}`;
+    if (value.includes("@uploads/")) return value.replace("@uploads", `http://127.0.0.1:${uploads.address().port}`);
+    if (value.includes("@self/")) return value.replace("@self", `http://127.0.0.1:${server.address().port}`);
     const stamp = /^@now([+-]\d+)(@text)?$/.exec(value);
     if (!stamp) return value;
     const ms = Date.now() + Number(stamp[1]);
@@ -171,10 +179,13 @@ function answer(entry) {
     : { error: { code: -32601, message: `parity mock: no rule for ${call?.method} ${call?.params?.name ?? ""}`.trim() } };
   const { req, res } = entry;
   if (reply.drop) return req.socket.destroy();
+  if (reply.silent) return;
+  if (reply.raw !== undefined) return req.socket.end(reply.raw);
   if (reply.status !== undefined) {
+    const headers = timed(reply.headers || {});
     // "reason": the words after the status, where they are not the usual ones.
-    if (reply.reason !== undefined) res.writeHead(reply.status, reply.reason, reply.headers || {});
-    else res.writeHead(reply.status, reply.headers || {});
+    if (reply.reason !== undefined) res.writeHead(reply.status, reply.reason, headers);
+    else res.writeHead(reply.status, headers);
     // A body shorter than its Content-Length: the connection ends in the
     // middle of the answer. Not at once: bun's report of it names the
     // functions that waited for the body, and those are others when the

@@ -142,38 +142,56 @@ impl Voice {
         self.phrases.unknown[usize::from(words.len() != 1)].replacen("%s", &words.join(", "), 1)
     }
 
-    /// The report of an error in this command (`page` is its help). `url` is
-    /// the address that was asked.
-    pub fn failure(&self, page: &str, command: &str, call: usize, fault: &Fault, url: &str) -> Report {
+    /// `error.message`, where the TypeScript catches the error and prints it.
+    pub fn message(&self, fault: &Fault) -> String {
+        match fault {
+            Fault::Fetch { code, message, .. } => FetchWords::of(bun_version()).message(code, message).to_string(),
+            _ => fault.message(),
+        }
+    }
+
+    /// The report of an error in this command (`page` is its help).
+    pub fn failure(&self, page: &str, command: &str, call: usize, fault: &Fault) -> Report {
+        if let (Fault::Silent, Ok(help)) = (fault, self.help(page)) {
+            // No line of the program is named, so it is the same everywhere.
+            let said = if self.coloured { table::SILENT.coloured } else { table::SILENT.plain };
+            return vec![Piece::Stderr(self.console_error(help)), Piece::Stdout("\n".to_string()), Piece::Stderr(said.to_string())];
+        }
+        let of = |kind: &FaultKind| table::FAILURES.iter().find(|failure| failure.command == command && failure.call == call && failure.kind == *kind);
         let known = match fault {
-            Fault::Known(kind, message) => table::FAILURES
-                .iter()
-                .find(|failure| failure.command == command && failure.call == call && failure.kind == *kind)
-                .and_then(|failure| Some((failure, *kind, failure.message.or(message.as_deref())?))),
-            Fault::Other(_) => None,
+            Fault::Known(kind, message) => of(kind).and_then(|failure| Some((failure, failure.error, failure.message.or(message.as_deref())?, None))),
+            Fault::Fetch { kind, code, message, url } => {
+                let words = FetchWords::of(bun_version());
+                of(kind).map(|failure| (failure, words.error, words.message(code, message), Some((code, url, words.stack))))
+            }
+            Fault::Silent | Fault::Other(_) => None,
         };
-        let (Some((failure, kind, message)), Ok(help)) = (known, self.help(page)) else {
+        let (Some((failure, error, message, connection)), Ok(help)) = (known, self.help(page)) else {
             return unreported(&fault.message());
         };
         let mut stderr = String::new();
         let excerpt = &table::EXCERPTS[failure.excerpt];
-        let connection = matches!(kind, FaultKind::Dropped | FaultKind::Cut);
+        let stack = connection.is_none_or(|(_, _, stack)| stack);
         if self.coloured {
-            stderr.push_str(excerpt.coloured);
-            stderr.push_str(&format!("\x1b[0m\x1b[31m{}\x1b[0m\x1b[2m:\x1b[0m \x1b[1m{message}\x1b[0m\n", failure.error));
-            if connection {
+            if stack {
+                stderr.push_str(excerpt.coloured);
+            }
+            stderr.push_str(&format!("\x1b[0m\x1b[31m{error}\x1b[0m\x1b[2m:\x1b[0m \x1b[1m{message}\x1b[0m\n"));
+            if let Some((code, url, _)) = connection {
                 let colon = "\x1b[0m\x1b[2m:\x1b[0m";
                 let comma = "\x1b[0m\x1b[0m\x1b[2m,\x1b[0m";
-                stderr.push_str(&format!("  path{colon} \x1b[0m\x1b[32m\"{url}\"{comma}\n errno{colon} \x1b[0m\x1b[33m0{comma}\n  code{colon} \x1b[32m\"ECONNRESET\"\x1b[0m\n\n"));
+                stderr.push_str(&format!("  path{colon} \x1b[0m\x1b[32m\"{url}\"{comma}\n errno{colon} \x1b[0m\x1b[33m0{comma}\n  code{colon} \x1b[32m\"{code}\"\x1b[0m\n\n"));
             }
         } else {
-            stderr.push_str(excerpt.plain);
-            stderr.push_str(&format!("{}: {message}\n", failure.error));
-            if connection {
-                stderr.push_str(&format!("  path: \"{url}\",\n errno: 0,\n  code: \"ECONNRESET\"\n\n"));
+            if stack {
+                stderr.push_str(excerpt.plain);
+            }
+            stderr.push_str(&format!("{error}: {message}\n"));
+            if let Some((code, url, _)) = connection {
+                stderr.push_str(&format!("  path: \"{url}\",\n errno: 0,\n  code: \"{code}\"\n\n"));
             }
         }
-        for (name, file, line, column) in failure.frames {
+        for (name, file, line, column) in failure.frames.iter().filter(|_| stack) {
             let path = format!("{}/{file}", self.root);
             if self.coloured {
                 // The current directory's part of the path is dimmed.
@@ -219,6 +237,38 @@ impl Voice {
         }
         Err(HandBack)
     }
+}
+
+/// How a version of bun words what `fetch` throws. The recording holds for
+/// 1.4.3 and later; the older ones were compared by hand (1.3.0 to 1.4.2).
+struct FetchWords {
+    /// `ECONNRESET: The socket …`: the message begins with the code.
+    code_first: bool,
+    error: &'static str,
+    /// The error knows where it was thrown.
+    stack: bool,
+}
+
+impl FetchWords {
+    fn of(version: Option<[u32; 3]>) -> FetchWords {
+        let since = |first: [u32; 3]| version.is_none_or(|version| version >= first);
+        FetchWords { code_first: since([1, 4, 3]), error: if since([1, 4, 0]) { "TypeError" } else { "error" }, stack: since([1, 3, 12]) }
+    }
+
+    fn message<'a>(&self, code: &str, message: &'a str) -> &'a str {
+        let without = message.strip_prefix(code).and_then(|rest| rest.strip_prefix(": "));
+        without.filter(|_| !self.code_first).unwrap_or(message)
+    }
+}
+
+/// The version of the bun that would run the TypeScript. It is asked only
+/// when a connection has failed; the other reports are the same in all.
+fn bun_version() -> Option<[u32; 3]> {
+    use std::process::{Command, Stdio};
+    let output = Command::new("bun").arg("--version").stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    let text = String::from_utf8(output.stdout).ok()?;
+    let mut parts = text.trim().split(['.', '-', '+']).map(|part| part.parse().ok());
+    Some([parts.next()??, parts.next()??, parts.next()??])
 }
 
 /// `qqdocs completion`: the script for the shell in SHELL.
@@ -350,6 +400,24 @@ mod tests {
         for locale in ["de_DE", "fr", "pirate", "pt_BR", "zh_cn", "EN", "de_DE@euro", "../en", ""] {
             assert!(phrases_of(locale).is_err(), "{locale}");
         }
+    }
+
+    #[test]
+    fn words_of_older_buns() {
+        let words = |version| FetchWords::of(version);
+        let message = "ECONNRESET: The socket";
+        for (version, said, error, stack) in [
+            (None, message, "TypeError", true),
+            (Some([1, 5, 0]), message, "TypeError", true),
+            (Some([1, 4, 3]), message, "TypeError", true),
+            (Some([1, 4, 2]), "The socket", "TypeError", true),
+            (Some([1, 3, 14]), "The socket", "error", true),
+            (Some([1, 3, 11]), "The socket", "error", false),
+        ] {
+            assert_eq!((words(version).message("ECONNRESET", message), words(version).error, words(version).stack), (said, error, stack), "{version:?}");
+        }
+        // Not a code and a sentence.
+        assert_eq!(words(Some([1, 4, 0])).message("InvalidHTTPResponse", "InvalidHTTPResponse fetching \"u\""), "InvalidHTTPResponse fetching \"u\"");
     }
 
     #[test]

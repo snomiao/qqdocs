@@ -27,6 +27,7 @@ use std::time::Duration;
 
 use crate::env::{Env, HandBack, Res};
 use crate::json::{self, Json};
+use crate::url::Address;
 
 pub struct Mcp {
     url: String,
@@ -71,10 +72,16 @@ pub enum FaultKind {
     NullResult,
     /// A tool's answer that is not JSON.
     Text,
-    /// The connection was closed before an answer.
+    /// A tool's answer that is a list or an object where its text should be.
+    NotText,
+    /// `fetch` fails: the connection was closed before an answer.
     Dropped,
-    /// The connection was closed in the middle of an answer.
+    /// The answer's body fails while it is waited for: the connection was
+    /// closed in the middle of it.
     Cut,
+    /// The answer's body cannot be read, which is known as soon as it is
+    /// asked for.
+    Garbled,
     /// Not the call's: the answer is null, and the command reads a property
     /// of it.
     Null,
@@ -90,23 +97,39 @@ pub enum Fault {
     /// Reported by the TypeScript: the kind, and the message where it
     /// depends on the answer (the fixed ones are in src/spoken_table.rs).
     Known(FaultKind, Option<String>),
-    /// Anything else (a redirect, five minutes of silence, a broken TLS
+    /// What bun's `fetch` throws: where (`Dropped`, `Cut` or `Garbled`), the
+    /// error's `code`, its message and its `path`.
+    Fetch { kind: FaultKind, code: &'static str, message: String, url: String },
+    /// `fetch` gave up on a silent connection.
+    Silent,
+    /// Anything else (a connection that was refused, a broken TLS
     /// connection, …), in words of the binary's own.
     Other(String),
 }
 
-/// What the TypeScript says of a closed connection.
-const DROPPED: &str = "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()";
-
 impl Fault {
-    /// `error.message`, where the TypeScript catches the error and prints it.
+    /// The connection was closed.
+    fn closed(kind: FaultKind, url: &str) -> Fault {
+        let message = "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()";
+        Fault::Fetch { kind, code: "ECONNRESET", message: message.to_string(), url: url.to_string() }
+    }
+
+    /// An error bun has no sentence for.
+    fn plain(kind: FaultKind, code: &'static str, url: &str) -> Fault {
+        let message = format!("{code} fetching \"{url}\". For more information, pass `verbose: true` in the second argument to fetch()");
+        Fault::Fetch { kind, code, message, url: url.to_string() }
+    }
+
+    /// `error.message`, as the newest bun has it (`Voice::message` for the
+    /// installed one).
     pub fn message(&self) -> String {
         match self {
-            Fault::Known(_, Some(message)) => message.clone(),
+            Fault::Known(_, Some(message)) | Fault::Fetch { message, .. } => message.clone(),
             Fault::Known(FaultKind::NoResult, None) => "undefined is not an object (evaluating 'j.structuredContent')".to_string(),
             Fault::Known(FaultKind::NullResult, None) => "null is not an object (evaluating 'j.structuredContent')".to_string(),
-            Fault::Known(FaultKind::Dropped | FaultKind::Cut, None) => DROPPED.to_string(),
+            Fault::Known(FaultKind::NotText, None) => r#"text.replace is not a function. (In 'text.replace(/\s+/g, " ")', 'text.replace' is undefined)"#.to_string(),
             Fault::Known(kind, None) => format!("{kind:?}"),
+            Fault::Silent => "The operation timed out.".to_string(),
             Fault::Other(words) => words.clone(),
         }
     }
@@ -170,11 +193,6 @@ impl Mcp {
     pub fn take_unrecorded(&self) -> u32 {
         let calls = self.calls();
         calls - self.recorded.swap(calls, Ordering::SeqCst)
-    }
-
-    /// The address requests go to.
-    pub fn url(&self) -> &str {
-        &self.url
     }
 
     /// `fetchWithRetry(url, init)`: the answer `mcpRequest` goes on with.
@@ -305,7 +323,7 @@ impl Mcp {
         let params = json::object([("name", json::string(tool)), ("arguments", args)]);
         let body = json::object([("jsonrpc", json::string("2.0")), ("id", Json::Num(1.0)), ("method", json::string("tools/call")), ("params", params)]).compact();
         let headers = [("Content-Type", "application/json"), ("Authorization", self.token.as_str())];
-        let answer = match send_change("POST", &self.url, &headers, body.as_bytes(), again)? {
+        let answer = match send_change("POST", &Address::parse(&self.url, None).ok_or(HandBack)?, &headers, body.as_bytes(), again)? {
             Ok(answer) => answer,
             Err(fault) => return Ok(Err(fault)),
         };
@@ -365,7 +383,15 @@ impl Mcp {
         let text = match first.as_ref().and_then(Json::as_object).and_then(|first| first.get("text")) {
             None | Some(Json::Null) => return Ok(Json::Obj(json::Object::new())),
             Some(Json::Str(text)) => text.clone(),
-            Some(_) => return Err(Fault::Other("the answer's text is not text".to_string())),
+            // `JSON.parse` takes the text of anything; of what is not JSON
+            // then, `summarizeText` takes text only.
+            Some(value) => {
+                return match json::parse(&js_text(value).ok_or_else(unsupported)?) {
+                    Ok(value) => Ok(value),
+                    Err(json::ParseError::Syntax) => Err(Fault::Known(NotText, None)),
+                    Err(json::ParseError::Unsupported) => Err(unsupported()),
+                }
+            }
         };
         match json::parse(&text) {
             Ok(value) => Ok(value),
@@ -385,7 +411,10 @@ impl Mcp {
     /// `uploadImportBytes(uploadUrl, bytes)`: a PUT to an address the service
     /// named, tried again as every fetch is.
     #[cfg(feature = "net")]
-    pub fn upload(&self, url: &str, bytes: &[u8]) -> Res<Result<(), Fault>> {
+    pub fn upload(&self, url: &Address, bytes: &[u8]) -> Res<Result<(), Fault>> {
+        if self.url.starts_with(LOOPBACK) && !url.to_string().starts_with(LOOPBACK) {
+            return Ok(Err(Fault::Other(NOT_HERE.to_string())));
+        }
         let answer = match send_change("PUT", url, &[], bytes, true)? {
             Ok(answer) => answer,
             Err(fault) => return Ok(Err(fault)),
@@ -400,7 +429,7 @@ impl Mcp {
     }
 
     #[cfg(not(feature = "net"))]
-    pub fn upload(&self, _url: &str, _bytes: &[u8]) -> Res<Result<(), Fault>> {
+    pub fn upload(&self, _url: &Address, _bytes: &[u8]) -> Res<Result<(), Fault>> {
         Err(HandBack)
     }
 
@@ -468,58 +497,42 @@ struct Changed {
     body: Result<String, Fault>,
 }
 
+/// In a parity run nothing may leave this machine.
+#[cfg(feature = "net")]
+const LOOPBACK: &str = "http://127.0.0.1:";
+#[cfg(feature = "net")]
+const NOT_HERE: &str = "a parity run talks to 127.0.0.1 only";
+
+/// How long bun waits while a connection is silent, as measured with bun
+/// 1.4.5 (1.4.0 gives up after 302 seconds). Not less: a call that is tried
+/// again would go out while the TypeScript still waits for the answer.
+#[cfg(feature = "net")]
+const SILENCE: Duration = Duration::from_secs(362);
+
+/// How many requests bun makes for one `fetch` before it says the redirects
+/// are too many.
+#[cfg(feature = "net")]
+const MAX_REQUESTS: usize = 127;
+
 /// `fetchWithRetry(url, init, { retryNetworkErrors })` for a request that may
 /// change something. A connection of its own for every request: one the
 /// server has closed meanwhile would look like a request that failed.
 /// `Err(HandBack)` only while nothing at all has been sent.
 #[cfg(feature = "net")]
-fn send_change(method: &str, url: &str, headers: &[(&str, &str)], body: &[u8], again: bool) -> Res<Result<Changed, Fault>> {
-    use std::io::ErrorKind::*;
-    use ureq::unversioned::{resolver::DefaultResolver, transport::{Connector, DefaultConnector}};
-
-    let watch = crate::wire::Watch::default();
-    let config = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .max_redirects(0)
-        .proxy(None)
-        .user_agent(concat!("qqdocs/", env!("CARGO_PKG_VERSION")))
-        .max_idle_connections(0)
-        // bun gives up on a silent server after five minutes; an upload may
-        // take as long as it needs.
-        .timeout_connect(Some(Duration::from_secs(300)))
-        .timeout_recv_response(Some(Duration::from_secs(300)))
-        .timeout_recv_body(Some(Duration::from_secs(300)))
-        .build();
-    let agent = ureq::Agent::with_parts(config, DefaultConnector::default().chain(watch.clone()), DefaultResolver::default());
+fn send_change(method: &str, url: &Address, headers: &[(&str, &str)], body: &[u8], again: bool) -> Res<Result<Changed, Fault>> {
+    let client = Client::new(SILENCE);
     let mut attempt = 1;
     loop {
-        *watch.seen() = Default::default();
-        let mut request = ureq::http::Request::builder().method(method).uri(url);
-        for (name, value) in headers {
-            request = request.header(*name, *value);
-        }
-        let outcome = match request.body(body) {
-            Ok(request) => agent.run(request),
-            Err(error) => Err(error.into()),
-        };
+        let outcome = client.fetch(method, url, headers, body);
         if !committed() {
             // Nothing has left this machine.
             return Err(HandBack);
         }
-        let failed = |error: &ureq::Error| {
-            let closed = matches!(error, ureq::Error::Io(error) if matches!(error.kind(), UnexpectedEof | ConnectionReset | ConnectionAborted | BrokenPipe));
-            let seen = watch.seen();
-            match (closed && seen.sent, seen.answered()) {
-                (true, false) => Fault::Known(FaultKind::Dropped, None),
-                (true, true) => Fault::Known(FaultKind::Cut, None),
-                _ => Fault::Other(error.to_string()),
-            }
-        };
-        let mut response = match outcome {
-            Ok(response) => response,
-            Err(error) => {
+        let (mut response, answered) = match outcome {
+            Ok(answer) => answer,
+            Err(fault) => {
                 if !again || attempt == MAX_ATTEMPTS {
-                    return Ok(Err(failed(&error)));
+                    return Ok(Err(fault));
                 }
                 std::thread::sleep(change_delay(attempt, &[]));
                 attempt += 1;
@@ -533,10 +546,10 @@ fn send_change(method: &str, url: &str, headers: &[(&str, &str)], body: &[u8], a
             attempt += 1;
             continue;
         }
-        if !(200..300).contains(&status) && !(400..600).contains(&status) {
+        if status < 200 {
             return Ok(Err(Fault::Other(format!("it answered with the status {status}"))));
         }
-        let reason = watch.seen().reason();
+        let reason = client.watch.seen().reason();
         // `res.text()`: bytes that are not UTF-8 become U+FFFD, a byte order
         // mark goes.
         let body = match response.body_mut().with_config().limit(MAX_BODY).read_to_vec() {
@@ -544,10 +557,114 @@ fn send_change(method: &str, url: &str, headers: &[(&str, &str)], body: &[u8], a
                 let text = String::from_utf8_lossy(&bytes);
                 Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_string())
             }
-            Err(error) => Err(failed(&error)),
+            Err(error) => Err(body_fault(&error, &answered.to_string())),
         };
         return Ok(Ok(Changed { status, reason, body }));
     }
+}
+
+/// `fetch`, for the calls that change something.
+#[cfg(feature = "net")]
+struct Client {
+    agent: ureq::Agent,
+    watch: crate::wire::Watch,
+}
+
+#[cfg(feature = "net")]
+impl Client {
+    fn new(silence: Duration) -> Client {
+        use ureq::unversioned::{resolver::DefaultResolver, transport::{Connector, DefaultConnector}};
+        let watch = crate::wire::Watch::default();
+        let config = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .max_redirects(0)
+            .proxy(None)
+            .user_agent(concat!("qqdocs/", env!("CARGO_PKG_VERSION")))
+            .max_idle_connections(0)
+            // An upload may take as long as it needs, as long as it moves.
+            .timeout_connect(Some(silence))
+            .timeout_per_read(Some(silence))
+            .timeout_per_write(Some(silence))
+            .build();
+        Client { agent: ureq::Agent::with_parts(config, DefaultConnector::default().chain(watch.clone()), DefaultResolver::default()), watch }
+    }
+
+    /// One request, and those the answers redirect it to: the answer, and the
+    /// address it came from.
+    fn fetch(&self, method: &str, url: &Address, headers: &[(&str, &str)], body: &[u8]) -> Result<(ureq::http::Response<ureq::Body>, Address), Fault> {
+        let asked = url.to_string();
+        let (mut method, mut url, mut headers, mut body) = (method, url.clone(), headers.to_vec(), Some(body));
+        for _ in 0..MAX_REQUESTS {
+            let response = self.send(method, &url.to_ask(), &headers, body).map_err(|error| self.fault(&error, &asked))?;
+            let status = response.status().as_u16();
+            let location = response.headers().get("location").map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned()).filter(|location| !location.is_empty());
+            let (301 | 302 | 303 | 307 | 308, Some(location)) = (status, location) else { return Ok((response, url)) };
+            let Some(next) = Address::parse(&location, Some(&url)) else {
+                return Err(Fault::Other("it named another address to ask, and that is none this program can ask".to_string()));
+            };
+            if asked.starts_with(LOOPBACK) && !next.to_string().starts_with(LOOPBACK) {
+                return Err(Fault::Other(NOT_HERE.to_string()));
+            }
+            // The rules of the fetch standard: after these the next request
+            // only asks, and the token stays with the host it was meant for.
+            if status == 303 || (matches!(status, 301 | 302) && method == "POST") {
+                (method, body) = ("GET", None);
+                headers.retain(|(name, _)| *name != "Content-Type");
+            }
+            if !next.same_origin(&url) {
+                headers.retain(|(name, _)| *name != "Authorization");
+            }
+            url = next;
+        }
+        let message = "TooManyRedirects: The response redirected too many times. For more information, pass `verbose: true` in the second argument to fetch()";
+        Err(Fault::Fetch { kind: FaultKind::Dropped, code: "TooManyRedirects", message: message.to_string(), url: asked })
+    }
+
+    fn send(&self, method: &str, url: &str, headers: &[(&str, &str)], body: Option<&[u8]>) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
+        *self.watch.seen() = Default::default();
+        let mut request = ureq::http::Request::builder().method(method).uri(url);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        match body {
+            Some(body) => self.agent.run(request.body(body)?),
+            None => self.agent.run(request.body(())?),
+        }
+    }
+
+    /// `fetch` threw: the connection ended before the last line of the
+    /// answer's head, or that head is not HTTP.
+    fn fault(&self, error: &ureq::Error, asked: &str) -> Fault {
+        let sent = self.watch.seen().sent;
+        match error {
+            ureq::Error::Io(error) if sent && is_closed(error) => Fault::closed(FaultKind::Dropped, asked),
+            ureq::Error::Protocol(why) if sent && why.to_string().starts_with("http parse fail") => Fault::plain(FaultKind::Dropped, "Malformed_HTTP_Response", asked),
+            error if is_silence(error) => Fault::Silent,
+            _ => Fault::Other(error.to_string()),
+        }
+    }
+}
+
+/// The body did not arrive as the head announced it.
+#[cfg(feature = "net")]
+fn body_fault(error: &ureq::Error, answered: &str) -> Fault {
+    match error {
+        ureq::Error::Io(error) if is_closed(error) => Fault::closed(FaultKind::Cut, answered),
+        ureq::Error::Protocol(_) => Fault::plain(FaultKind::Garbled, "InvalidHTTPResponse", answered),
+        error if is_silence(error) => Fault::Silent,
+        _ => Fault::Other(error.to_string()),
+    }
+}
+
+#[cfg(feature = "net")]
+fn is_silence(error: &ureq::Error) -> bool {
+    matches!(error, ureq::Error::Timeout(ureq::Timeout::PerRead | ureq::Timeout::PerWrite))
+}
+
+#[cfg(feature = "net")]
+fn is_closed(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind::*;
+    matches!(error.kind(), UnexpectedEof | ConnectionReset | ConnectionAborted | BrokenPipe)
 }
 
 /// `retry_delay`, for where there is no way back: a `Retry-After` in the
@@ -615,6 +732,31 @@ fn agent() -> ureq::Agent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server that says nothing, before its answer or in the middle of it.
+    #[cfg(feature = "net")]
+    #[test]
+    fn a_silent_server() {
+        use std::io::{Read, Write};
+        for head in ["", "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n{"] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = Address::parse(&format!("http://{}/", listener.local_addr().unwrap()), None).unwrap();
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream.write_all(head.as_bytes()).unwrap();
+                // Until the client gives up.
+                let _ = stream.read_to_end(&mut Vec::new());
+            });
+            let client = Client::new(Duration::from_millis(300));
+            let fault = match client.fetch("POST", &url, &[], b"{}") {
+                Err(fault) => fault,
+                Ok((mut response, _)) => body_fault(&response.body_mut().read_to_vec().unwrap_err(), ""),
+            };
+            assert_eq!(fault, Fault::Silent, "{head:?}");
+            drop(client);
+            server.join().unwrap();
+        }
+    }
 
     #[test]
     fn retry_delays() {

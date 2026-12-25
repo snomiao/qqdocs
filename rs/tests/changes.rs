@@ -5,7 +5,8 @@
 //! the binary cannot report in the TypeScript's words. Before the first such
 //! request it hands the invocation back; after it, never: the JavaScript
 //! would do the same change a second time. The service is a listener of
-//! this test on 127.0.0.1; `bun` is a stand-in that says `JS:`.
+//! this test on 127.0.0.1; `bun` is a stand-in that says `JS:`, and
+//! that it is version 1.4.0.
 
 #![cfg(unix)]
 
@@ -33,7 +34,7 @@ fn run(name: &str, answers: &[&str], args: &[&str]) -> (Output, Vec<String>) {
     write("pkg/bin/qqdocs.ts", "#!/usr/bin/env bun\n");
     write("pkg/src/index.ts", &std::fs::read_to_string(repo.join("src/index.ts")).unwrap());
     write("pkg/node_modules/yargs/package.json", "{\"name\":\"yargs\",\"version\":\"18.2.1\"}");
-    let bun = write("bin/bun", "#!/bin/sh\necho \"JS:$*\"\n");
+    let bun = write("bin/bun", "#!/bin/sh\n[ \"$*\" = --version ] && echo 1.4.0 || echo \"JS:$*\"\n");
     std::fs::set_permissions(bun, std::fs::Permissions::from_mode(0o755)).unwrap();
     for sub in ["home/.qqdocs", "cwd"] {
         std::fs::create_dir_all(dir.join(sub)).unwrap();
@@ -104,7 +105,7 @@ const ID: &str = "dFzLAbBjFuBr";
 fn nothing_goes_back_once_a_change_is_out() {
     let odd = [
         ("redirect", "HTTP/1.1 302 Found\r\nLocation: https://example.invalid/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()),
-        ("not-http", "SSH-2.0-OpenSSH\r\n\r\n".to_string()),
+        ("redirect-to-no-address", "HTTP/1.1 307 X\r\nLocation: ftp://127.0.0.1/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()),
         ("half-a-character", structured("{\"title\":\"\\ud83d\"}")),
         ("own-to-string", structured("{\"file_id\":{\"toString\":1},\"title\":\"t\"}")),
     ];
@@ -116,6 +117,18 @@ fn nothing_goes_back_once_a_change_is_out() {
         assert!(stderr.contains("a request that may have changed something was sent"), "{name}: {stderr}");
         assert_eq!(bodies.len(), 1, "{name}: {bodies:?}");
     }
+}
+
+/// The parity cases have the words of the bun they run with; older ones have
+/// others (`FetchWords` in src/spoken.rs).
+#[test]
+fn a_closed_connection_in_the_words_of_the_installed_bun() {
+    let (output, bodies) = run("closed", &["HTTP/1.1 200 OK\r\nContent-"], &["cp", ID]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("\nTypeError: The socket connection was closed unexpectedly."), "{stderr}");
+    assert!(stderr.contains("  code: \"ECONNRESET\"\n") && stderr.contains("at async fetchWithRetry ("), "{stderr}");
+    assert_eq!((output.status.code(), bodies.len()), (Some(1), 1), "{output:?}");
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("JS:"), "{output:?}");
 }
 
 #[test]

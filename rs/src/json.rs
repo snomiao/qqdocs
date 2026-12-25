@@ -622,6 +622,29 @@ pub fn js_trim(text: &str) -> &str {
     text.trim_matches(is_js_whitespace)
 }
 
+/// `Number(text)`
+pub fn js_number(text: &str) -> f64 {
+    let text = js_trim(text);
+    let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let radix = match text.get(..2) {
+        Some("0x" | "0X") => 16,
+        Some("0o" | "0O") => 8,
+        Some("0b" | "0B") => 2,
+        _ => 10,
+    };
+    if text.is_empty() {
+        0.0
+    } else if radix != 10 {
+        let digits: Option<Vec<u32>> = text[2..].chars().map(|c| c.to_digit(radix)).collect();
+        digits.filter(|digits| !digits.is_empty()).map_or(f64::NAN, |digits| digits.iter().fold(0.0, |sum, digit| sum * f64::from(radix) + f64::from(*digit)))
+    } else if unsigned == "Infinity" || unsigned.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'e' | b'E' | b'+' | b'-')) {
+        // Rust reads these as JavaScript does (`5.`, `.5`, `1e3`).
+        text.parse().unwrap_or(f64::NAN)
+    } else {
+        f64::NAN
+    }
+}
+
 /// `text.length`: UTF-16 code units.
 pub fn js_len(text: &str) -> usize {
     text.chars().map(char::len_utf16).sum()
@@ -931,6 +954,19 @@ pub fn js_compare(a: &str, b: &str) -> std::cmp::Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_from_text() {
+        for (text, number) in [
+            ("100", 100.0), (" 100\n", 100.0), ("+100", 100.0), ("-1.5", -1.5), ("100.", 100.0), (".5", 0.5), ("1e2", 100.0), ("", 0.0), (" ", 0.0),
+            ("0x64", 100.0), ("0B11", 3.0), ("0o17", 15.0), ("Infinity", f64::INFINITY), ("-Infinity", f64::NEG_INFINITY), ("0100", 100.0),
+        ] {
+            assert_eq!(js_number(text), number, "{text:?}");
+        }
+        for text in ["abc", "1_00", "+0x64", "0x", "0xg", "1e", ".", "+", "100%", "1,2", "inf", "nan", "infinity", "1 2", "--1", "[object Object]"] {
+            assert!(js_number(text).is_nan(), "{text:?}");
+        }
+    }
 
     /// Text made of the pieces JSON is made of, whole and broken, put to
     /// bun's JSON.parse and to `parse` and `complaint`. Where there is no bun

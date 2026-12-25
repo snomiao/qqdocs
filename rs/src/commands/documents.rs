@@ -261,7 +261,7 @@ pub fn flowchart(changes: &mut Changes, args: &Flowchart) -> Done<()> {
         Some(Policy::Shared(policy)) => {
             changes.call(2, "manage.set_privilege", set_policy(id.as_ref(), policy), AGAIN)?;
         }
-        Some(Policy::Unsupported) => return Err(changes.fail(0, Fault::Known(FaultKind::BadPolicy, None), "")),
+        Some(Policy::Unsupported) => return Err(changes.fail(0, Fault::Known(FaultKind::BadPolicy, None))),
     }
     Ok(())
 }
