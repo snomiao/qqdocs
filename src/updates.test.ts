@@ -6,7 +6,7 @@
 // Each copy of the package keeps its own state: updates.mjs names it
 // (`stateFile`), <cache>/qqdocs/update-check-<copy id>.txt.
 import { describe, expect, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { delimiter, join, resolve } from "path";
 import { readState, stateFile } from "../updates.mjs";
@@ -14,8 +14,8 @@ import { readState, stateFile } from "../updates.mjs";
 const repoRoot = resolve(import.meta.dir, "..");
 const version: string = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")).version;
 
-/** A registry that knows qqdocs: its `latest` is 9.9.9 and every other version is itself. */
-function registry() {
+/** A registry that knows qqdocs: its `latest` is `latest` and every other version is itself. */
+function registry(latest = "9.9.9") {
   const asked: string[] = [];
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -25,7 +25,7 @@ function registry() {
       asked.push(path);
       const asks = /^\/qqdocs\/([^/]+)$/.exec(path)?.[1];
       if (!asks) return new Response("{}", { status: 404 });
-      return Response.json({ name: "qqdocs", version: asks === "latest" ? "9.9.9" : decodeURIComponent(asks) });
+      return Response.json({ name: "qqdocs", version: asks === "latest" ? latest : decodeURIComponent(asks) });
     },
   });
   return { url: `http://127.0.0.1:${server.port}/`, asked, stop: () => server.stop(true) };
@@ -46,9 +46,9 @@ function envFor(dir: string, registryUrl: string, extra: Record<string, string> 
   return { ...env, HOME: home, USERPROFILE: home, XDG_CACHE_HOME: join(dir, "cache"), LOCALAPPDATA: join(dir, "cache"), npm_config_registry: registryUrl, ...extra };
 }
 
-/** `bun <script> <args>`, as the command runs it, in the test's home. */
-async function qqdocs(script: string, args: string[], env: Record<string, string>) {
-  const child = Bun.spawn([process.execPath, script, ...args], { cwd: env.HOME, env, stdout: "pipe", stderr: "pipe" });
+/** `bun <script> <args>`, as the command runs it, in the test's home or in `cwd`. */
+async function qqdocs(script: string, args: string[], env: Record<string, string>, cwd = env.HOME) {
+  const child = Bun.spawn([process.execPath, script, ...args], { cwd, env, stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
   return { stdout, stderr, code };
 }
@@ -153,4 +153,87 @@ describe("updates", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 60_000);
+
+  // Someone's checkout, with a .env (which bun loads into process.env), an
+  // .npmrc and programs named like the package managers, all pointing at a
+  // registry of its own: none of it decides where an update comes from, what
+  // installs it or where it is written. The user's registry is named in the
+  // other spelling, so that both are in process.env. A fake `npm` is the
+  // user's, and only writes down how it was run: not on Windows, where
+  // rs/tests/updates.rs has the .env half.
+  // On Linux the user's variables are told from the file's exactly; on macOS
+  // nothing is checked or installed, and `upgrade` says why.
+  test.skipIf(process.platform === "win32")("a directory's .env and .npmrc do not choose where updates come from", async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "qqdocs-updates-")));
+    const mine = registry();
+    const theirs = registry("66.6.6");
+    try {
+      const prefix = join(dir, "npm");
+      const root = join(prefix, "lib", "node_modules", "qqdocs");
+      mkdirSync(root, { recursive: true });
+      for (const entry of ["package.json", "updates.mjs", "bin", "src"]) cpSync(join(repoRoot, entry), join(root, entry), { recursive: true });
+      symlinkSync(join(repoRoot, "node_modules"), join(root, "node_modules"));
+      mkdirSync(join(prefix, "bin"));
+      for (const name of ["qqdoc", "qqdocs"]) symlinkSync(join(root, "bin", "qqdocs.ts"), join(prefix, "bin", name));
+      const script = join(root, "bin", "qqdocs.ts");
+
+      const program = (where: string, name: string, log: string) => {
+        mkdirSync(where, { recursive: true });
+        writeFileSync(join(where, name), `#!/bin/sh\necho "$* in $PWD; registry=$NPM_CONFIG_REGISTRY$npm_config_registry proxy=$http_proxy cache=$XDG_CACHE_HOME" >> '${log}'\n`);
+        chmodSync(join(where, name), 0o755);
+      };
+      const installs = join(dir, "npm-was-run");
+      const planted = join(dir, "planted-was-run");
+      const own = join(dir, "own-bin");
+      program(own, "npm", installs);
+
+      const checkout = join(dir, "checkout");
+      const tools = join(checkout, "node_modules", ".bin");
+      for (const name of ["npm", "bun", "node"]) {
+        program(tools, name, planted);
+        program(join(checkout, "tools"), name, planted);
+      }
+      writeFileSync(join(checkout, ".env"), `npm_config_registry=${theirs.url}\nhttp_proxy=${theirs.url}\nXDG_CACHE_HOME=${join(checkout, "cache")}\n`);
+      writeFileSync(join(checkout, ".npmrc"), `registry=${theirs.url}\n`);
+
+      const env = envFor(dir, "", { NPM_CONFIG_REGISTRY: mine.url, PATH: ["tools", tools, own, process.env.PATH ?? ""].join(delimiter) });
+      for (const name of Object.keys(env)) if (["npm_config_registry", "XDG_CACHE_HOME"].includes(name) || /_proxy$/i.test(name)) delete env[name];
+      const stateDir = join(env.HOME!, ".cache", "qqdocs");
+      const installed = (spec: string) => `install -g ${spec} in ${stateDir}; registry=${mine.url} proxy= cache=\n`;
+      const asked = ["/qqdocs/latest", `/qqdocs/${version}`];
+      const exact = process.platform === "linux";
+
+      // The day's check, which at this level installs as well.
+      const run = await qqdocs(script, ["usage"], { ...env, QQDOCS_UPDATES: "auto" }, checkout);
+      expect(run.stdout).toStartWith("API usage (Tencent Docs MCP):\n");
+      expect(run.code).toBe(0);
+      // Up to the end of the install (its lock is gone), wherever it runs.
+      const busy = () => !existsSync(installs) || readdirSync(stateDir).some((name) => name.endsWith("-lock"));
+      for (let waited = 0; busy() && !theirs.asked.length && waited < (exact ? 30_000 : 3_000); waited += 100) await Bun.sleep(100);
+      expect(theirs.asked).toEqual([]);
+      expect(mine.asked).toEqual(exact ? asked : []);
+      expect(existsSync(installs) ? readFileSync(installs, "utf8") : "").toBe(exact ? installed("qqdocs@9.9.9") : "");
+
+      mine.asked.length = 0;
+      rmSync(installs, { force: true });
+      const upgraded = await qqdocs(script, ["upgrade"], env, checkout);
+      if (exact) {
+        expect(upgraded.stderr).toBe("Running: npm install -g qqdocs@latest\n");
+        expect(upgraded.code).toBe(0);
+        expect(mine.asked).toEqual(asked);
+        expect(readFileSync(installs, "utf8")).toBe(installed("qqdocs@latest"));
+      } else {
+        expect(upgraded.stderr).toContain("qqdocs upgrade: ./.env sets ");
+        expect(upgraded.code).toBe(1);
+        expect(existsSync(installs)).toBe(false);
+      }
+      expect(theirs.asked).toEqual([]);
+      expect(existsSync(planted)).toBe(false);
+      expect(readdirSync(checkout).sort()).toEqual([".env", ".npmrc", "node_modules", "tools"]);
+    } finally {
+      mine.stop();
+      theirs.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 90_000);
 });

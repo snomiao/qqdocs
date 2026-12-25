@@ -193,8 +193,19 @@ Each installed copy keeps its last check in
 Windows). The check and any install run in that directory with only the
 variables they need, so a project's `.env` (and the `TENCENT_DOCS_TOKEN` in
 it) never reaches them. `qqdocs upgrade` waits for an update that is being
-installed in the background instead of installing beside it. The levels and
-the rules behind them:
+installed in the background instead of installing beside it.
+
+The directory you run `qqdocs` in never decides where an update comes from,
+which program installs it or where it goes. Your own registry, proxy,
+certificate and package manager settings, from your shell or `~/.npmrc`, are
+used; those in a project's `.env`, `.npmrc` or `node_modules/.bin` are not.
+Where the two cannot be told apart, nothing is checked or installed, and
+`qqdocs upgrade` says why and exits with 1; run it from another directory
+then. This happens on macOS and Windows when a `.env` file there names such
+a setting that is also set, and under `npx` or `npm run` in a project with an
+`.npmrc` of its own.
+
+The levels and the rules behind them:
 [docs/updates.md](https://github.com/snomiao/rustify/blob/main/docs/updates.md).
 
 ## Library
