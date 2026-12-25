@@ -1,3 +1,10 @@
+# [1.29.0](https://github.com/snomiao/qqdocs/compare/v1.28.0...v1.29.0) (2026-12-25)
+
+
+### Features
+
+* **rs:** answer the commands that write, --help, --version and completion natively ([#10](https://github.com/snomiao/qqdocs/issues/10)) ([be654fb](https://github.com/snomiao/qqdocs/commit/be654fb91b169efbdaf889b8530f74c9e4c7bd34))
+
 # [1.28.0](https://github.com/snomiao/qqdocs/compare/v1.27.1...v1.28.0) (2026-12-13)
 
 
