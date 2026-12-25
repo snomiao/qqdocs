@@ -1404,10 +1404,14 @@ for (const args of [
   const both = (more = [], first = []) => mock([known, said(), deleted(), ...more], [...first, 2]);
   add("delete: the first step prints a code and deletes nothing", ["delete", ID], { mock: both(), home: counted });
   add("delete: rm is the same command, by title", ["rm", "Plan A"], { mock: both([byTitle], [1]), home: counted });
-  add("delete: a long document is cut", ["delete", ID], {
-    mock: mock([known, said(longText), deleted()], [2]),
-    handback: { darwin: "a number of four digits is grouped as the Mac's language does it" },
-  });
+  // The size is written with separators, as the machine's language has them. On
+  // a Mac the binary leaves that to bun, and only knows it when it has read
+  // the document: bun reads it again there. Nothing has been changed yet, and
+  // with --confirm no size is written.
+  const GROUPED = "a number of four digits is grouped as the Mac's language does it";
+  add("delete: a long document is cut", ["delete", ID], { mock: mock([known, said(longText), deleted()], [2]), skip: { darwin: "the binary asks for the document, then bun does; the next case compares the rest" } });
+  add("delete: a long document is cut, whoever reads it", ["delete", ID], { mock: mock([known, said(longText), deleted()], [2]), requests: DISTINCT_REQUESTS, handback: { darwin: GROUPED } });
+  add("delete: --confirm for a long document", ["delete", ID, "--confirm", codeOf(longText)], { mock: mock([known, said(longText), deleted()], [2]), home: counted });
   add("delete: a cut inside a character outside the basic plane", ["delete", ID], { mock: mock([known, said(`${"x".repeat(119)}😀${"y".repeat(20)}`)], [2]) });
   add("delete: 120 characters exactly, and 121", ["delete", ID], { mock: mock([known, said("x".repeat(121))], [2]) });
   add("delete: an empty document", ["delete", ID], { mock: mock([rule("manage.query_file_info", ok({ file_name: "Old name", file_url: "u" })), said("")], [2]) });

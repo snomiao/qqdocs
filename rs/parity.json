@@ -24182,7 +24182,59 @@
         "node <REPO>/rs/parity/home.mjs <HOME>"
       ],
       "handback": {
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      },
+      "skip": {
+        "darwin": "the binary asks for the document, then bun does; the next case compares the rest"
+      }
+    },
+    {
+      "name": "delete: a long document is cut, whoever reads it",
+      "args": [
+        "delete",
+        "dFzLAbBjFuBr"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.query_file_info\",\"replies\":[{\"structured\":{\"title\":\"Plan A\",\"url\":\"https://docs.qq.com/doc/DZEZ6TEFiQmpGdUJy\"}}]},{\"tool\":\"get_content\",\"replies\":[{\"structured\":{\"content\":\"# Plan\\n\\nThe quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 \"}}]},{\"tool\":\"manage.delete_file\",\"replies\":[{\"structured\":{\"trace_id\":\"t6\"}}]}],\"batches\":[2]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs"
+      ],
+      "after": [
+        "cut -f3- \"$TMPDIR/mcp.log\" | sort -u",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
         "darwin": "a number of four digits is grouped as the Mac's language does it",
+        "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
+      }
+    },
+    {
+      "name": "delete: --confirm for a long document",
+      "args": [
+        "delete",
+        "dFzLAbBjFuBr",
+        "--confirm",
+        "5438"
+      ],
+      "env": {
+        "TZ": "UTC",
+        "LC_ALL": "en_US.UTF-8",
+        "TENCENT_DOCS_TOKEN": "fake-token-for-parity",
+        "QQDOCS_PARITY_MOCK": "{\"rules\":[{\"tool\":\"manage.query_file_info\",\"replies\":[{\"structured\":{\"title\":\"Plan A\",\"url\":\"https://docs.qq.com/doc/DZEZ6TEFiQmpGdUJy\"}}]},{\"tool\":\"get_content\",\"replies\":[{\"structured\":{\"content\":\"# Plan\\n\\nThe quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 The quick  brown fox\\tjumps. 预算 \"}}]},{\"tool\":\"manage.delete_file\",\"replies\":[{\"structured\":{\"trace_id\":\"t6\"}}]}],\"batches\":[2]}"
+      },
+      "setup": [
+        "mkdir -p <HOME>/.qqdocs",
+        "mkdir -p \"$(dirname <HOME>/.qqdocs/usage.json)\" && printf '%s' '{\"daily\":{\"@TODAY@\":12},\"monthly\":{\"@MONTH@\":12}}' | sed -e \"s/@TODAY@/$(date +%F)/g\" -e \"s/@MONTH@/$(date +%Y-%m)/g\" > <HOME>/.qqdocs/usage.json"
+      ],
+      "after": [
+        "cat \"$TMPDIR/mcp.log\"",
+        "node <REPO>/rs/parity/home.mjs <HOME>"
+      ],
+      "handback": {
         "win32": "on Windows the binary hands every command back: bun reads Windows' zones by rules of its own, and a console was never compared"
       }
     },
