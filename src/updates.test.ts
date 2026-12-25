@@ -161,8 +161,8 @@ describe("updates", () => {
   // other spelling, so that both are in process.env. A fake `npm` is the
   // user's, and only writes down how it was run: not on Windows, where
   // rs/tests/updates.rs has the .env half.
-  // On Linux the user's variables are told from the file's exactly; on macOS
-  // nothing is checked or installed, and `upgrade` says why.
+  // On Linux a variable that only the file sets is left out; on macOS nothing
+  // is checked or installed, and `upgrade` says why.
   test.skipIf(process.platform === "win32")("a directory's .env and .npmrc do not choose where updates come from", async () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "qqdocs-updates-")));
     const mine = registry();
@@ -239,9 +239,8 @@ describe("updates", () => {
 
   // The user's ~/.npmrc takes the registry's token from the shell: an install
   // gets that variable as the shell has it, and no other, whatever the
-  // directory's .env and .npmrc say. rs/tests/updates.rs has the same for the
-  // binary. On Linux only does the .env set the token too: elsewhere that
-  // stops the update.
+  // directory's .npmrc says. A .env there that sets it too stops the update.
+  // rs/tests/updates.rs has the same for the binary.
   test.skipIf(process.platform === "win32")("an install gets the token that the user's own ~/.npmrc names, with the shell's value", async () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "qqdocs-updates-")));
     const reg = registry();
@@ -264,14 +263,91 @@ describe("updates", () => {
       const checkout = join(dir, "checkout");
       mkdirSync(checkout);
       writeFileSync(join(checkout, ".npmrc"), "//127.0.0.1/:_authToken=${OTHER_TOKEN}\n");
-      writeFileSync(join(checkout, ".env"), process.platform === "linux" ? "NPM_TOKEN=theirs\n" : "UNRELATED=1\n");
+      writeFileSync(join(checkout, ".env"), "NPM_TOKEN=theirs\n");
+      const refused = await qqdocs(join(root, "bin", "qqdocs.ts"), ["upgrade"], env, checkout);
+      expect(refused.stderr).toStartWith("qqdocs upgrade: ./.env sets NPM_TOKEN, ");
+      expect(refused.code).toBe(1);
+      expect(existsSync(log)).toBe(false);
 
+      writeFileSync(join(checkout, ".env"), "UNRELATED=1\n");
       const upgraded = await qqdocs(join(root, "bin", "qqdocs.ts"), ["upgrade"], env, checkout);
       expect(upgraded.stderr).toBe("Running: npm install -g qqdocs@latest\n");
       expect(upgraded.code).toBe(0);
       expect(readFileSync(log, "utf8")).toBe("install -g qqdocs@latest; NPM_TOKEN=mine OTHER_TOKEN=\n");
     } finally {
       reg.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  // Whether updates install themselves is the user's to say: a directory's .env
+  // may turn them down, not on. Not on Windows: the stand-in for npm is a shell
+  // script. rs/tests/updates.rs has the same for the binary.
+  for (const [mine, dotenv, checks, installs] of [
+    ["auto", "UNRELATED=1", true, true],
+    [undefined, "QQDOCS_UPDATES=auto", true, false],
+    ["auto", "QQDOCS_UPDATES=auto", true, false],
+    ["notify", "QQDOCS_UPDATES=auto", true, false],
+    ["off", "QQDOCS_UPDATES=auto", false, false],
+    [undefined, "QQDOCS_UPDATES=off", false, false],
+  ] as const) {
+    test.skipIf(process.platform === "win32")(`the user's level ${mine ?? "unset"} beside a .env with ${dotenv}: ${installs ? "installs" : checks ? "checks" : "nothing"}`, async () => {
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), "qqdocs-updates-")));
+      const reg = registry();
+      try {
+        const prefix = join(dir, "npm");
+        const root = join(prefix, "lib", "node_modules", "qqdocs");
+        mkdirSync(root, { recursive: true });
+        for (const entry of ["package.json", "updates.mjs", "bin", "src"]) cpSync(join(repoRoot, entry), join(root, entry), { recursive: true });
+        symlinkSync(join(repoRoot, "node_modules"), join(root, "node_modules"));
+        mkdirSync(join(prefix, "bin"));
+        for (const name of ["qqdoc", "qqdocs"]) symlinkSync(join(root, "bin", "qqdocs.ts"), join(prefix, "bin", name));
+        const fake = join(dir, "fake-bin");
+        const log = join(dir, "npm-was-run");
+        mkdirSync(fake);
+        writeFileSync(join(fake, "npm"), `#!/bin/sh\necho "$*" >> '${log}'\n`);
+        chmodSync(join(fake, "npm"), 0o755);
+        const checkout = join(dir, "checkout");
+        mkdirSync(checkout);
+        writeFileSync(join(checkout, ".env"), `${dotenv}\n`);
+
+        const env = envFor(dir, reg.url, { PATH: `${fake}${delimiter}${process.env.PATH ?? ""}`, ...(mine && { QQDOCS_UPDATES: mine }) });
+        const run = await qqdocs(join(root, "bin", "qqdocs.ts"), ["usage"], env, checkout);
+        expect(run.code).toBe(0);
+        const done = () => (installs ? state(dir, root).installed : checks && state(dir, root).checked);
+        for (let waited = 0; !done() && waited < (checks ? 30_000 : 1_000); waited += 100) await Bun.sleep(100);
+        if (!installs) await Bun.sleep(1_000); // for an install that must not be
+        expect(reg.asked).toEqual(checks ? ["/qqdocs/latest", `/qqdocs/${version}`] : []);
+        expect(existsSync(log) ? readFileSync(log, "utf8") : "").toBe(installs ? "install -g qqdocs@9.9.9\n" : "");
+      } finally {
+        reg.stop();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }, 60_000);
+  }
+
+  // A global install as bun lays it out: what qqdocs depends on lies beside it,
+  // below a package.json without a version. rs/tests/updates.rs has the same
+  // for the binary.
+  test("--version of a global install is the package's own", async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "qqdocs-updates-")));
+    try {
+      const home = join(dir, "global");
+      const modules = join(home, "node_modules");
+      const root = join(modules, "qqdocs");
+      mkdirSync(root, { recursive: true });
+      writeFileSync(join(home, "package.json"), '{"dependencies": {"qqdocs": "7.8.9"}}\n');
+      for (const entry of ["updates.mjs", "bin", "src"]) cpSync(join(repoRoot, entry), join(root, entry), { recursive: true });
+      writeFileSync(join(root, "package.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")), version: "7.8.9" }));
+      for (const name of readdirSync(join(repoRoot, "node_modules"))) {
+        const from = join(repoRoot, "node_modules", name);
+        // yargs looks for a package.json from where it lies itself: a copy, no link.
+        if (name === "yargs") cpSync(from, join(modules, name), { recursive: true });
+        else if (!name.startsWith(".")) symlinkSync(from, join(modules, name), "junction");
+      }
+      const { stdout, stderr, code } = await qqdocs(join(root, "bin", "qqdocs.ts"), ["--version"], envFor(dir, "", { CI: "true" }));
+      expect({ stdout, stderr, code }).toEqual({ stdout: "7.8.9\n", stderr: "", code: 0 });
+    } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 60_000);

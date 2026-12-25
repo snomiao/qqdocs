@@ -260,6 +260,9 @@ await yargs(hideBin(process.argv))
   .demandCommand(1, "Specify a subcommand: tools, raw, ls, search, read, rename, open, delete, info, import, perm, space, canvas, flowchart, sync, usage, create, upgrade")
   .completion("completion", "Generate shell completion script (source it in your shell rc)")
   .strict()
+  // By itself yargs looks for a package.json around its own files, which in a
+  // global install are not always inside this package.
+  .version(versionAt(packageRoot(import.meta.url, PACKAGE)!) || "unknown")
   .help()
   .alias("help", "h")
   .showHelpOnFail(true)

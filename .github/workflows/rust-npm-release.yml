@@ -57,8 +57,6 @@ jobs:
       npm-tag: ${{ inputs.npm_tag || 'latest' }}
       # The binary has yargs's pages (rs/src/spoken.rs) on Linux and macOS and
       # hands --help to bin/qqdocs.ts on Windows; the words are the same.
-      # (--version is no use as the check: installed with bun, yargs cannot
-      # find the package and prints "unknown", today as well.)
       smoke: qqdocs --help
       smoke-expect: List live Tencent Docs MCP tools
       # Rust against TypeScript, on the binaries just built for each of these
@@ -92,10 +90,14 @@ jobs:
       # is the TypeScript's to report, on every platform.
       smoke-extra: |
         [native:linux,darwin] [handback:win32] qqdoc --help => List live Tencent Docs MCP tools
+        [native:linux,darwin] [handback:win32] qqdocs --version => . !> unknown
         [native:linux,darwin] [handback:win32] qqdocs usage => API usage (Tencent Docs MCP):
         [native:linux,darwin] [handback:win32] qqdocs usage calibrate --today 3 => Calibrated: today=3
         [native:linux,darwin] [handback:win32] qqdoc usage => 3/100
         [1] [handback] qqdocs tools => TENCENT_DOCS_TOKEN not set
+      # Without the platform's binary the JavaScript answers, with the released
+      # version (what a line without `=>` has to print).
+      smoke-no-binary: qqdocs --version
       # On a machine with node and no bun (the launcher starts with
       # `#!/usr/bin/env node`): `usage` and --help are the binary's own on
       # Linux and macOS; what it hands back to bin/qqdocs.ts, which is

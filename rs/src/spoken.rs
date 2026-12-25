@@ -17,7 +17,7 @@
 //! out, handing back would send it again.
 
 use std::io::IsTerminal;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::env::{HandBack, Res};
 use crate::mcp::{Fault, FaultKind};
@@ -76,8 +76,6 @@ pub struct Voice {
     /// The package's directory, links followed, as bun names its files.
     root: String,
     cwd: String,
-    /// `<…>/node_modules/yargs`, links followed.
-    yargs: PathBuf,
 }
 
 /// What a failed command writes after its output, in this order: on a
@@ -111,9 +109,9 @@ impl Voice {
         if std::fs::read(root.join("src").join("index.ts")).ok().as_deref() != Some(SOURCE) {
             return Err(HandBack);
         }
-        let yargs = yargs(&root)?;
+        known_yargs(&root)?;
         let cwd = std::env::current_dir().ok().and_then(|cwd| cwd.into_os_string().into_string().ok()).ok_or(HandBack)?;
-        Ok(Voice { phrases, coloured: err, root: root.into_os_string().into_string().map_err(|_| HandBack)?, cwd, yargs })
+        Ok(Voice { phrases, coloured: err, root: root.into_os_string().into_string().map_err(|_| HandBack)?, cwd })
     }
 
     pub fn help(&self, page: &str) -> Res<&'static str> {
@@ -209,32 +207,13 @@ impl Voice {
         vec![Piece::Stderr(self.console_error(help)), Piece::Stdout("\n".to_string()), Piece::Stderr(stderr)]
     }
 
-    /// `guessVersion()` of yargs: the version in the package.json nearest to
-    /// where yargs believes the program is, the directory that holds the last
-    /// `node_modules` on the way to itself. After `npm i -g` that is
-    /// qqdocs's; after `bun add -g` it is the one of bun's global directory,
-    /// which has no version.
+    /// The package's own version, from its package.json. One without a
+    /// version is for the JavaScript to answer.
     pub fn version(&self) -> Res<String> {
-        let yargs = self.yargs.to_str().ok_or(HandBack)?;
-        let main = Path::new(&yargs[..yargs.rfind("node_modules").ok_or(HandBack)?]);
-        // yargs takes a directory with a dot in its name for a file.
-        if main.file_name().and_then(|name| name.to_str()).is_none_or(|name| name.contains('.')) {
-            return Err(HandBack);
-        }
-        for dir in main.ancestors() {
-            let file = dir.join("package.json");
-            if std::fs::symlink_metadata(&file).is_err() {
-                continue;
-            }
-            let text = std::fs::read_to_string(&file).map_err(|_| HandBack)?;
-            let crate::json::Json::Obj(package) = crate::json::parse(&text).map_err(|_| HandBack)? else { return Err(HandBack) };
-            return match package.get("version") {
-                None => Ok("unknown".to_string()),
-                Some(crate::json::Json::Str(version)) if !version.is_empty() => Ok(version.clone()),
-                Some(_) => Err(HandBack),
-            };
-        }
-        Err(HandBack)
+        let text = std::fs::read_to_string(Path::new(&self.root).join("package.json")).map_err(|_| HandBack)?;
+        let package = crate::json::parse(&text).map_err(|_| HandBack)?;
+        let version = package.as_object().and_then(|package| package.get("version")).and_then(|version| version.as_str());
+        version.filter(|version| !version.is_empty()).map(str::to_string).ok_or(HandBack)
     }
 }
 
@@ -353,22 +332,20 @@ fn phrases_of(locale: &str) -> Res<&'static Phrases> {
     table::PHRASES.iter().find(|phrases| phrases.locale == file).ok_or(HandBack)
 }
 
-/// The yargs bin/qqdocs.ts imports, links followed, if it is one whose texts
-/// are known.
-fn yargs(root: &Path) -> Res<PathBuf> {
+/// Whether the yargs that bin/qqdocs.ts imports is one whose texts are known.
+fn known_yargs(root: &Path) -> Res<()> {
     for dir in root.ancestors() {
         // Node's lookup skips `node_modules/node_modules`.
         if dir.file_name().is_some_and(|name| name == "node_modules") {
             continue;
         }
-        let candidate = dir.join("node_modules").join("yargs");
-        let Ok(text) = std::fs::read_to_string(candidate.join("package.json")) else { continue };
+        let Ok(text) = std::fs::read_to_string(dir.join("node_modules").join("yargs").join("package.json")) else { continue };
         let package = crate::json::parse(&text).map_err(|_| HandBack)?;
         let version = package.as_object().and_then(|package| package.get("version")).and_then(|version| version.as_str()).ok_or(HandBack)?;
         if !YARGS_COMPARED.contains(&version) {
             return Err(HandBack);
         }
-        return std::fs::canonicalize(candidate).map_err(|_| HandBack);
+        return Ok(());
     }
     Err(HandBack)
 }

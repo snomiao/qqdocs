@@ -180,7 +180,9 @@ qqdocs upgrade --to 1.27.0      # a version or a dist-tag instead of latest
 
 - `QQDOCS_UPDATES=off|notify|auto` picks what happens; `notify` is the
   default. `auto` also installs the update in the background, and the new
-  version runs from the next start.
+  version runs from the next start. It counts only when it is your own
+  setting, from your shell, and no `.env` file where you run `qqdocs` sets it
+  too: such a file may turn updates down, never on.
 - `QQDOCS_NO_UPDATE_NOTIFIER=1` or `NO_UPDATE_NOTIFIER=1` turns it off.
 - It is off in CI (when `CI` is set), when `NODE_ENV=test`, and under `sudo`.
 - A copy that is not a global install (a project's dependency, `bunx`, a
@@ -201,11 +203,11 @@ certificate and package manager settings, from your shell or `~/.npmrc`, are
 used; those in a project's `.env`, `.npmrc` or `node_modules/.bin` are not.
 Where the two cannot be told apart, nothing is checked or installed, and
 `qqdocs upgrade` says why and exits with 1; run it from another directory
-then. This happens on macOS and Windows when a `.env` file there names such
-a setting that is also set, and when npm starts `qqdocs` (`npx`, `npm run`) in
-a project whose `.npmrc` sets something that matters to an install, such as a
-registry. An `.npmrc` with other settings, such as `engine-strict`, stops
-nothing.
+then. This happens when a `.env` file there sets such a setting that you have
+set too (on macOS and Windows also one that only the file sets, when bun loads
+it), and when npm starts `qqdocs` (`npx`, `npm run`) in a project whose
+`.npmrc` sets something that matters to an install, such as a registry. An
+`.npmrc` with other settings, such as `engine-strict`, stops nothing.
 
 If your own `~/.npmrc` takes a value from your shell, such as a registry token
 written as `${NPM_TOKEN}`, an install gets that variable, with your shell's
