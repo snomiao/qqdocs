@@ -247,12 +247,14 @@ const failures = (await each(jobs, async (job) => {
 /**
  * bun gives up on a silent connection after five or six minutes, or after as
  * many seconds as a variable of its own says. The report names no line.
+ * Before 1.5.0 it has one property more, which the binary puts back
+ * (`Voice::silence`).
  */
 const silent = await each([{}, { FORCE_COLOR: "1" }], async (env) => {
   const { code, stderr } = await run(["cp", ID], { mock: { rules: [{ tool: "manage.copy_file", replies: [{ silent: true }] }] }, env: { ...env, BUN_CONFIG_HTTP_IDLE_TIMEOUT: "5" } });
   const at = stderr.search(/(\x1b\[[\d;]*m)*DOMException/);
   must(code === 1 && at > 0 && stderr.includes("The operation timed out."), `silence: exit ${code}\n${stderr}`);
-  return stderr.slice(at);
+  return stderr.slice(at).replace(/\n[^\n]*stack\b[^\n]*""[^\n]*(?=\n)/, "");
 });
 
 fs.rmSync(work, { recursive: true, force: true });

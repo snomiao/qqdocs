@@ -1605,7 +1605,7 @@ for (const args of [
 back("help: ls -d help", ["ls", "-d", "help"], HELP, { mock: mock([recent([planA]), rule("manage.folder_list", ok({ list: [] }))]) });
 back("help: canvas read as the value of --page", ["canvas", "read", ID, "--page", "help"], HELP, { mock: mock(rule("smartcanvas.read", ok({ content: "x" }))) });
 back("help: usage help", ["usage", "help"], HELP, {});
-back("help: sync help", ["sync", "help"], HELP, {});
+back("help: sync help", ["sync", "help"], HELP, { mock: mock([], [2]) });
 back("help: raw get_content help", ["raw", "get_content", "help"], HELP, {});
 back("help: space list help", ["space", "list", "help"], HELP, {});
 add("help: inside a value given with =, it is that value", ["space", "ls", "S", "--parent=help"], { mock: mock(rule("query_space_node", ok({ children: [] }))) });

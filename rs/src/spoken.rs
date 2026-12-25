@@ -154,8 +154,7 @@ impl Voice {
     pub fn failure(&self, page: &str, command: &str, call: usize, fault: &Fault) -> Report {
         if let (Fault::Silent, Ok(help)) = (fault, self.help(page)) {
             // No line of the program is named, so it is the same everywhere.
-            let said = if self.coloured { table::SILENT.coloured } else { table::SILENT.plain };
-            return vec![Piece::Stderr(self.console_error(help)), Piece::Stdout("\n".to_string()), Piece::Stderr(said.to_string())];
+            return vec![Piece::Stderr(self.console_error(help)), Piece::Stdout("\n".to_string()), Piece::Stderr(silence(self.coloured, bun_version()))];
         }
         let of = |kind: &FaultKind| table::FAILURES.iter().find(|failure| failure.command == command && failure.call == call && failure.kind == *kind);
         let known = match fault {
@@ -237,6 +236,17 @@ impl Voice {
         }
         Err(HandBack)
     }
+}
+
+/// bun's report of a silent connection. Before 1.5.0 the error shows its
+/// `stack`, an empty one.
+fn silence(coloured: bool, version: Option<[u32; 3]>) -> String {
+    let (said, stack) = if coloured {
+        (table::SILENT.coloured, "\n  \x1b[0mstack\x1b[2m:\x1b[0m \x1b[0m\x1b[32m\"\"\x1b[0m\x1b[0m\x1b[2m,\x1b[0m\n")
+    } else {
+        (table::SILENT.plain, "\n  stack: \"\",\n")
+    };
+    if version.is_some_and(|version| version < [1, 5, 0]) { said.replacen('\n', stack, 1) } else { said.to_string() }
 }
 
 /// How a version of bun words what `fetch` throws. The recording holds for
@@ -418,6 +428,15 @@ mod tests {
         }
         // Not a code and a sentence.
         assert_eq!(words(Some([1, 4, 0])).message("InvalidHTTPResponse", "InvalidHTTPResponse fetching \"u\""), "InvalidHTTPResponse fetching \"u\"");
+    }
+
+    #[test]
+    fn silence_in_older_buns() {
+        for version in [None, Some([1, 5, 0])] {
+            assert!(silence(false, version).starts_with("DOMException {\n  code: 23,\n"));
+        }
+        assert!(silence(false, Some([1, 4, 5])).starts_with("DOMException {\n  stack: \"\",\n  code: 23,\n"));
+        assert!(silence(true, Some([1, 4, 5])).starts_with("DOMException {\n  \x1b[0mstack\x1b[2m:\x1b[0m \x1b[0m\x1b[32m\"\"\x1b[0m\x1b[0m\x1b[2m,\x1b[0m\n  \x1b[0mcode"));
     }
 
     #[test]
