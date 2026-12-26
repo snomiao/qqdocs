@@ -225,7 +225,10 @@ const failures = (await each(jobs, async (job) => {
   const parsed = /^((?:\d+ \|.*\n)+ *\^\n)(\w+): (.*)\n((?: *\w+: .*\n)*)\n?((?: +at .*\n)+)\n$/.exec(report);
   must(parsed, `${name}: a report of another form\n${JSON.stringify(report)}`);
   const [, excerpt, error, message, more, stack] = parsed;
-  const frames = stack.trimEnd().split("\n").map((line) => {
+  // On malformed chunks Bun sometimes includes Response.text itself before
+  // the call in src/index.ts. Keep checking every application frame.
+  const calls = fault.id === "Garbled" ? stack.replace(/^      at text \(unknown:1:1\)\n(?=      at )/, "") : stack;
+  const frames = calls.trimEnd().split("\n").map((line) => {
     const frame = /^ {6}at (.+) \((.*):(\d+):(\d+)\)$/.exec(line);
     must(frame && frame[2].startsWith(`${REPO}/`), `${name}: a frame of another form\n${line}`);
     return [frame[1], frame[2].slice(REPO.length + 1), Number(frame[3]), Number(frame[4])];
