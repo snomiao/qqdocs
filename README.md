@@ -211,7 +211,10 @@ it), and when npm starts `qqdocs` (`npx`, `npm run`) in a project whose
 
 If your own `~/.npmrc` takes a value from your shell, such as a registry token
 written as `${NPM_TOKEN}`, an install gets that variable, with your shell's
-value. A project's files cannot name one or change its value.
+value. A project's files cannot name one or change its value. Where a `.env`
+file there sets it too, the install goes on without the token and says so if it
+fails. A variable used for more than signing in, such as in
+`registry=${MY_REGISTRY}`, counts as such a setting and stops the update.
 
 The levels and the rules behind them:
 [docs/updates.md](https://github.com/snomiao/rustify/blob/main/docs/updates.md).

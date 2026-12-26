@@ -264,10 +264,12 @@ describe("updates", () => {
       mkdirSync(checkout);
       writeFileSync(join(checkout, ".npmrc"), "//127.0.0.1/:_authToken=${OTHER_TOKEN}\n");
       writeFileSync(join(checkout, ".env"), "NPM_TOKEN=theirs\n");
-      const refused = await qqdocs(join(root, "bin", "qqdocs.ts"), ["upgrade"], env, checkout);
-      expect(refused.stderr).toStartWith("qqdocs upgrade: ./.env sets NPM_TOKEN, ");
-      expect(refused.code).toBe(1);
-      expect(existsSync(log)).toBe(false);
+      // Left out where the file sets it too: neither value reaches the install.
+      const without = await qqdocs(join(root, "bin", "qqdocs.ts"), ["upgrade"], env, checkout);
+      expect(without.stderr).toBe("Running: npm install -g qqdocs@latest\n");
+      expect(without.code).toBe(0);
+      expect(readFileSync(log, "utf8")).toBe("install -g qqdocs@latest; NPM_TOKEN= OTHER_TOKEN=\n");
+      rmSync(log);
 
       writeFileSync(join(checkout, ".env"), "UNRELATED=1\n");
       const upgraded = await qqdocs(join(root, "bin", "qqdocs.ts"), ["upgrade"], env, checkout);

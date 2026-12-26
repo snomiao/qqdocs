@@ -407,10 +407,11 @@ fn an_install_gets_the_token_that_the_users_npmrc_names() {
         run(cmd.current_dir(&checkout).env("PATH", &path).env("NPM_TOKEN", "mine").env("OTHER_TOKEN", "mine"))
     };
 
+    // Left out where the file sets it too: neither value reaches the install.
     let output = upgrade("NPM_TOKEN=theirs\n");
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
-    assert!(text(&output.stderr).starts_with("qqdocs upgrade: ./.env sets NPM_TOKEN, "), "{output:?}");
-    assert!(!log.exists(), "nothing is installed");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(std::fs::read_to_string(&log).unwrap_or_default(), "install -g qqdocs@latest; NPM_TOKEN= OTHER_TOKEN=\n", "{output:?}");
+    std::fs::remove_file(&log).unwrap();
 
     let output = upgrade("UNRELATED=1\n");
     assert_eq!(output.status.code(), Some(0), "{output:?}");
