@@ -180,7 +180,9 @@ qqdocs upgrade --to 1.27.0      # a version or a dist-tag instead of latest
 
 - `QQDOCS_UPDATES=off|notify|auto` picks what happens; `notify` is the
   default. `auto` also installs the update in the background, and the new
-  version runs from the next start.
+  version runs from the next start. It counts only when it is your own
+  setting, from your shell, and no `.env` file where you run `qqdocs` sets it
+  too: such a file may turn updates down, never on.
 - `QQDOCS_NO_UPDATE_NOTIFIER=1` or `NO_UPDATE_NOTIFIER=1` turns it off.
 - It is off in CI (when `CI` is set), when `NODE_ENV=test`, and under `sudo`.
 - A copy that is not a global install (a project's dependency, `bunx`, a
@@ -192,9 +194,29 @@ Each installed copy keeps its last check in
 `~/.cache/qqdocs/update-check-<id>.txt` (`%LOCALAPPDATA%\qqdocs\` on
 Windows). The check and any install run in that directory with only the
 variables they need, so a project's `.env` (and the `TENCENT_DOCS_TOKEN` in
-it) never reaches them. `qqdocs upgrade` waits for an update that is being
-installed in the background instead of installing beside it. The levels and
-the rules behind them:
+it) does not reach them. `qqdocs upgrade` waits for an update that is being
+installed in the background instead of installing beside it.
+
+The directory you run `qqdocs` in never decides where an update comes from,
+which program installs it or where it goes. Your own registry, proxy,
+certificate and package manager settings, from your shell or `~/.npmrc`, are
+used; those in a project's `.env`, `.npmrc` or `node_modules/.bin` are not.
+Where the two cannot be told apart, nothing is checked or installed, and
+`qqdocs upgrade` says why and exits with 1; run it from another directory
+then. This happens when a `.env` file there sets such a setting that you have
+set too (on macOS and Windows also one that only the file sets, when bun loads
+it), and when npm starts `qqdocs` (`npx`, `npm run`) in a project whose
+`.npmrc` sets something that matters to an install, such as a registry. An
+`.npmrc` with other settings, such as `engine-strict`, stops nothing.
+
+If your own `~/.npmrc` takes a value from your shell, such as a registry token
+written as `${NPM_TOKEN}`, an install gets that variable, with your shell's
+value. A project's files cannot name one or change its value. Where a `.env`
+file there sets it too, the install goes on without the token and says so if it
+fails. A variable used for more than signing in, such as in
+`registry=${MY_REGISTRY}`, counts as such a setting and stops the update.
+
+The levels and the rules behind them:
 [docs/updates.md](https://github.com/snomiao/rustify/blob/main/docs/updates.md).
 
 ## Library

@@ -16,8 +16,10 @@ mod project;
 mod spoken;
 // Update notices and `qqdocs upgrade` (README "Updates"). Unused here: its
 // `poll` and the `version_on_disk` it reads, for long-running processes,
-// which qqdocs has none of, and `TEMPLATE`, which names the template version
-// the file was copied from.
+// which qqdocs has none of; `remember_environment` and `mark`, for a binary
+// that puts a `.env` file's values into its own environment, which this one
+// never does (env.rs only looks the token up in them); and `TEMPLATE`, which
+// names the template version the file was copied from.
 #[allow(dead_code)]
 mod update_check;
 mod url;
