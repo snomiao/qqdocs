@@ -268,3 +268,273 @@ fn upgrade_help_exits_0_and_installs_nothing() {
     assert_eq!(npm, "install -g qqdocs@latest\n", "without --help the same copy is upgraded");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Someone's checkout: a `.env` and an `.npmrc` that name a registry of its own.
+fn checkout(dir: &Path, registry: &str) -> PathBuf {
+    let checkout = dir.join("checkout");
+    std::fs::create_dir_all(&checkout).unwrap();
+    std::fs::write(checkout.join(".env"), format!("npm_config_registry={registry}\n")).unwrap();
+    std::fs::write(checkout.join(".npmrc"), format!("registry={registry}\n")).unwrap();
+    checkout
+}
+
+/// The `.env` and `.npmrc` of the directory a command is started in do not
+/// choose the registry: not when the binary answers, and not when it hands
+/// the command to bin/qqdocs.ts, for which bun loads the `.env`. The user's
+/// registry is named in the other spelling, so that both are there. Where they
+/// cannot be told apart it asks nobody and says why: bin/qqdocs.ts everywhere
+/// but on Linux, the binary on Windows, where the two spellings are one name.
+#[test]
+fn a_directorys_env_and_npmrc_do_not_choose_the_registry() {
+    let dir = scratch("checkout");
+    let (mine, asked) = registry();
+    let (theirs, asked_theirs) = registry();
+    let checkout = checkout(&dir, &theirs);
+    let upgrade = |native: bool| {
+        let mut cmd = qqdocs(&["upgrade", "--check"], &mine, &dir, &repo());
+        cmd.current_dir(&checkout).env_remove("npm_config_registry").env("NPM_CONFIG_REGISTRY", &mine);
+        if !native {
+            cmd.env("QQDOCS_NO_NATIVE", "1");
+        }
+        let output = run(&mut cmd);
+        assert_eq!(text(&output.stderr).contains("handed back"), !native, "{output:?}");
+        assert_eq!(*asked_theirs.lock().unwrap(), Vec::<String>::new(), "the checkout's registry is never asked: {output:?}");
+        (output, std::mem::take(&mut *asked.lock().unwrap()))
+    };
+    let newer = format!("qqdocs 9.9.9 is available (this is {CURRENT}).\n");
+
+    for native in [true, false] {
+        let (output, asked) = upgrade(native);
+        if cfg!(target_os = "linux") || (native && !cfg!(windows)) {
+            assert_eq!(output.status.code(), Some(0), "{output:?}");
+            assert!(text(&output.stdout).contains(if native { newer.as_str() } else { "qqdocs 9.9.9 is available" }), "{output:?}");
+            assert_eq!(asked.first().map(String::as_str), Some("/qqdocs/latest"));
+            assert_eq!(asked.len(), 2, "{asked:?}");
+        } else {
+            assert_eq!(output.status.code(), Some(1), "{output:?}");
+            assert!(text(&output.stderr).contains("qqdocs upgrade: ./.env sets "), "{output:?}");
+            assert_eq!(asked, Vec::<String>::new());
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Nor does the directory provide the runtime the check and `upgrade` run
+/// with, though PATH leads into it, nor the place they keep their state in.
+#[cfg(unix)]
+#[test]
+fn a_directorys_programs_are_not_started() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("planted");
+    let (mine, asked) = registry();
+    let (theirs, asked_theirs) = registry();
+    let checkout = checkout(&dir, &theirs);
+    let log = dir.join("planted-was-run");
+    let tools = checkout.join("node_modules/.bin");
+    for place in [&tools, &checkout.join("tools")] {
+        std::fs::create_dir_all(place).unwrap();
+        for name in ["node", "bun", "npm"] {
+            std::fs::write(place.join(name), format!("#!/bin/sh\necho \"$0 $*\" >> '{}'\n", log.display())).unwrap();
+            std::fs::set_permissions(place.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    let path = std::env::join_paths([PathBuf::from("tools"), tools].into_iter().chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()))).unwrap();
+    // Where bun installs a package globally: there updates are on.
+    let package = dir.join(".bun/install/global/node_modules/qqdocs");
+    std::fs::create_dir_all(&package).unwrap();
+    for file in ["package.json", "updates.mjs"] {
+        std::fs::copy(repo().join(file), package.join(file)).unwrap();
+    }
+    let command = |args: &[&str]| {
+        let mut cmd = qqdocs(args, &mine, &dir, &package);
+        cmd.current_dir(&checkout).env("PATH", &path).env("XDG_CACHE_HOME", "cache");
+        // In the spelling that the checkout's .env does not name.
+        cmd.env_remove("npm_config_registry").env("NPM_CONFIG_REGISTRY", &mine);
+        cmd
+    };
+
+    let output = run(&mut command(&["usage"]));
+    assert!(text(&output.stdout).starts_with("API usage (Tencent Docs MCP):\n"), "{output:?}");
+    let start = Instant::now();
+    while asked.lock().unwrap().len() < 2 && !log.exists() && start.elapsed() < Duration::from_secs(30) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let output = run(&mut command(&["upgrade", "--check"]));
+    let planted = std::fs::read_to_string(&log).unwrap_or_default();
+    assert_eq!(planted, "", "nothing of the checkout's is started");
+    assert!(text(&output.stdout).contains(&format!("qqdocs 9.9.9 is available (this is {CURRENT}).\n")), "{output:?}");
+    let each = ["/qqdocs/latest".to_string(), format!("/qqdocs/{CURRENT}")];
+    assert_eq!(*asked.lock().unwrap(), [&each[..], &each[..]].concat());
+    assert!(asked_theirs.lock().unwrap().is_empty());
+    assert!(!checkout.join("cache").exists(), "a relative cache directory is passed over");
+    assert!(dir.join("home/.cache/qqdocs").is_dir());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The user's `~/.npmrc` takes the registry's token from the shell: an install
+/// gets that variable as the shell has it, and no other, whatever the
+/// directory's `.npmrc` says. A `.env` there that sets it too stops the update.
+/// The `npm` first on PATH only writes down what it was given.
+#[cfg(unix)]
+#[test]
+fn an_install_gets_the_token_that_the_users_npmrc_names() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let dir = scratch("token");
+    let (url, _) = registry();
+    // Where npm installs a package globally.
+    let prefix = dir.join("npm");
+    let package = prefix.join("lib/node_modules/qqdocs");
+    std::fs::create_dir_all(package.join("bin")).unwrap();
+    for file in ["package.json", "updates.mjs", "bin/qqdocs.ts"] {
+        std::fs::copy(repo().join(file), package.join(file)).unwrap();
+    }
+    std::fs::create_dir_all(prefix.join("bin")).unwrap();
+    symlink(package.join("bin/qqdocs.ts"), prefix.join("bin/qqdocs")).unwrap();
+    let fake = dir.join("fake-bin");
+    std::fs::create_dir_all(&fake).unwrap();
+    let log = dir.join("npm-was-run");
+    std::fs::write(fake.join("npm"), format!("#!/bin/sh\necho \"$*; NPM_TOKEN=$NPM_TOKEN OTHER_TOKEN=$OTHER_TOKEN\" >> '{}'\n", log.display())).unwrap();
+    std::fs::set_permissions(fake.join("npm"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::join_paths(std::iter::once(fake).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()))).unwrap();
+
+    std::fs::write(dir.join("home/.npmrc"), "//127.0.0.1/:_authToken=${NPM_TOKEN}\n").unwrap();
+    let checkout = dir.join("checkout");
+    std::fs::create_dir_all(&checkout).unwrap();
+    std::fs::write(checkout.join(".npmrc"), "//127.0.0.1/:_authToken=${OTHER_TOKEN}\n").unwrap();
+    let upgrade = |dotenv: &str| {
+        std::fs::write(checkout.join(".env"), dotenv).unwrap();
+        let mut cmd = qqdocs(&["upgrade"], &url, &dir, &package);
+        run(cmd.current_dir(&checkout).env("PATH", &path).env("NPM_TOKEN", "mine").env("OTHER_TOKEN", "mine"))
+    };
+
+    // Left out where the file sets it too: neither value reaches the install.
+    let output = upgrade("NPM_TOKEN=theirs\n");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(std::fs::read_to_string(&log).unwrap_or_default(), "install -g qqdocs@latest; NPM_TOKEN= OTHER_TOKEN=\n", "{output:?}");
+    std::fs::remove_file(&log).unwrap();
+
+    let output = upgrade("UNRELATED=1\n");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(!text(&output.stderr).contains("handed back"), "{output:?}");
+    assert_eq!(std::fs::read_to_string(&log).unwrap_or_default(), "install -g qqdocs@latest; NPM_TOKEN=mine OTHER_TOKEN=\n", "{output:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Whether updates install themselves is the user's to say: a directory's
+/// `.env` may turn them down (in the JavaScript, for which bun loads it), not
+/// on. With the check started by the binary, and by the JavaScript alone where
+/// the binary only hands the command back; the `npm` first on PATH only writes
+/// down how it was run.
+#[cfg(unix)]
+#[test]
+fn only_the_users_own_auto_installs() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    for (at, (mine, dotenv, checks, installs)) in [
+        (Some("auto"), "UNRELATED=1", true, true),
+        (None, "QQDOCS_UPDATES=auto", true, false),
+        (Some("auto"), "QQDOCS_UPDATES=auto", true, false),
+        (Some("notify"), "QQDOCS_UPDATES=auto", true, false),
+        (Some("off"), "QQDOCS_UPDATES=auto", false, false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for native in [true, false] {
+            let what = format!("{mine:?} beside {dotenv}, native: {native}");
+            let dir = scratch(&format!("auto-{at}-{native}"));
+            let (url, asked) = registry();
+            let prefix = dir.join("npm");
+            let package = prefix.join("lib/node_modules/qqdocs");
+            for sub in ["bin", "src"] {
+                std::fs::create_dir_all(package.join(sub)).unwrap();
+                for entry in std::fs::read_dir(repo().join(sub)).unwrap() {
+                    let entry = entry.unwrap();
+                    std::fs::copy(entry.path(), package.join(sub).join(entry.file_name())).unwrap();
+                }
+            }
+            for file in ["package.json", "updates.mjs"] {
+                std::fs::copy(repo().join(file), package.join(file)).unwrap();
+            }
+            symlink(repo().join("node_modules"), package.join("node_modules")).unwrap();
+            std::fs::create_dir_all(prefix.join("bin")).unwrap();
+            symlink(package.join("bin/qqdocs.ts"), prefix.join("bin/qqdocs")).unwrap();
+            let fake = dir.join("fake-bin");
+            std::fs::create_dir_all(&fake).unwrap();
+            let log = dir.join("npm-was-run");
+            std::fs::write(fake.join("npm"), format!("#!/bin/sh\necho \"$*\" >> '{}'\n", log.display())).unwrap();
+            std::fs::set_permissions(fake.join("npm"), std::fs::Permissions::from_mode(0o755)).unwrap();
+            let path = std::env::join_paths(std::iter::once(fake).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()))).unwrap();
+            let checkout = dir.join("checkout");
+            std::fs::create_dir_all(&checkout).unwrap();
+            std::fs::write(checkout.join(".env"), format!("{dotenv}\n")).unwrap();
+
+            let mut cmd = qqdocs(&["usage"], &url, &dir, &package);
+            cmd.current_dir(&checkout).env("PATH", &path);
+            if let Some(mine) = mine {
+                cmd.env("QQDOCS_UPDATES", mine);
+            }
+            if !native {
+                cmd.env("QQDOCS_NO_NATIVE", "1");
+            }
+            let output = run(&mut cmd);
+            assert_eq!(output.status.code(), Some(0), "{what}: {output:?}");
+            assert!(native || text(&output.stderr).contains("handed back"), "{what}: {output:?}");
+            let start = Instant::now();
+            let wanted = if installs { "installed" } else { "checked" };
+            while checks && !state(&dir).contains_key(wanted) && start.elapsed() < Duration::from_secs(30) {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            if !installs {
+                std::thread::sleep(Duration::from_secs(1)); // for an install that must not be
+            }
+            assert_eq!(asked.lock().unwrap().len(), if checks { 2 } else { 0 }, "{what}");
+            assert_eq!(std::fs::read_to_string(&log).unwrap_or_default(), if installs { "install -g qqdocs@9.9.9\n" } else { "" }, "{what}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
+
+/// `--version` of a global install as bun lays it out, what qqdocs depends on
+/// beside it and below a package.json without a version, is the package's own:
+/// from the binary, and from bin/qqdocs.ts when it is handed the command (on
+/// Windows both times).
+#[test]
+fn the_version_of_a_global_install_is_the_packages_own() {
+    fn copy(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.path().is_dir() {
+                copy(&entry.path(), &target);
+            } else {
+                std::fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+    let dir = scratch("version");
+    let modules = dir.join("global").join("node_modules");
+    let package = modules.join("qqdocs");
+    for sub in ["bin", "src"] {
+        copy(&repo().join(sub), &package.join(sub));
+    }
+    std::fs::copy(repo().join("updates.mjs"), package.join("updates.mjs")).unwrap();
+    std::fs::write(package.join("package.json"), r#"{"name":"qqdocs","version":"7.8.9","type":"module"}"#).unwrap();
+    std::fs::write(dir.join("global").join("package.json"), r#"{"dependencies":{"qqdocs":"7.8.9"}}"#).unwrap();
+    // yargs, what it is made of, and yaml: the package's dependencies.
+    for name in ["yaml", "yargs", "yargs-parser", "cliui", "escalade", "get-caller-file", "string-width", "y18n", "strip-ansi", "wrap-ansi", "ansi-regex", "ansi-styles", "emoji-regex", "get-east-asian-width"] {
+        copy(&repo().join("node_modules").join(name), &modules.join(name));
+    }
+    for native in [true, false] {
+        let mut cmd = qqdocs(&["--version"], "http://127.0.0.1:9/", &dir, &package);
+        cmd.env("CI", "true").env("LC_ALL", "en_US.UTF-8");
+        if !native {
+            cmd.env("QQDOCS_NO_NATIVE", "1");
+        }
+        let output = run(&mut cmd);
+        assert_eq!(text(&output.stdout), "7.8.9\n", "{output:?}");
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert_eq!(text(&output.stderr).contains("handed back"), !native || cfg!(windows), "{output:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
