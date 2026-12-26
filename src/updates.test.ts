@@ -239,7 +239,7 @@ describe("updates", () => {
 
   // The user's ~/.npmrc takes the registry's token from the shell: an install
   // gets that variable as the shell has it, and no other, whatever the
-  // directory's .npmrc says. A .env there that sets it too stops the update.
+  // directory's .npmrc says. A .env there that also sets it leaves the installer without that token.
   // rs/tests/updates.rs has the same for the binary.
   test.skipIf(process.platform === "win32")("an install gets the token that the user's own ~/.npmrc names, with the shell's value", async () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "qqdocs-updates-")));

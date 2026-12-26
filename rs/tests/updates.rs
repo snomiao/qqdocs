@@ -373,7 +373,7 @@ fn a_directorys_programs_are_not_started() {
 
 /// The user's `~/.npmrc` takes the registry's token from the shell: an install
 /// gets that variable as the shell has it, and no other, whatever the
-/// directory's `.npmrc` says. A `.env` there that sets it too stops the update.
+/// directory's `.npmrc` says. A `.env` there that also sets it leaves the installer without that token.
 /// The `npm` first on PATH only writes down what it was given.
 #[cfg(unix)]
 #[test]
