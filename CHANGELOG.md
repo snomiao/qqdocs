@@ -1,3 +1,10 @@
+## [1.29.1](https://github.com/snomiao/qqdocs/compare/v1.29.0...v1.29.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* use trusted update settings and report the package version ([#11](https://github.com/snomiao/qqdocs/issues/11)) ([6d4613c](https://github.com/snomiao/qqdocs/commit/6d4613c18e27e6a782332f52ac5564db695581d2))
+
 # [1.29.0](https://github.com/snomiao/qqdocs/compare/v1.28.0...v1.29.0) (2026-12-25)
 
 
